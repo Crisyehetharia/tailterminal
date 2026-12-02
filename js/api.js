@@ -1,0 +1,144 @@
+// CoinGecko API client — keyless Demo by default, optional user key in localStorage.
+// Keyless mode is ~5 req/min per IP, so responses are cached aggressively and
+// requests are serialized through a queue with a minimum interval.
+// A user key is NEVER sent anywhere except api.coingecko.com / pro-api.coingecko.com.
+
+const API_BASE = 'https://api.coingecko.com/api/v3';
+const PRO_BASE = 'https://pro-api.coingecko.com/api/v3';
+
+const CACHE = new Map(); // key -> { at, data }
+let queue = Promise.resolve();
+
+export function getSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem('tt_settings') || '{}');
+    return { keyType: s.keyType || 'none', key: s.key || '' };
+  } catch {
+    return { keyType: 'none', key: '' };
+  }
+}
+
+export function saveSettings(s) {
+  localStorage.setItem('tt_settings', JSON.stringify(s));
+  CACHE.clear();
+}
+
+function minIntervalMs() {
+  const { keyType } = getSettings();
+  if (keyType === 'pro') return 200;   // 500 req/min
+  if (keyType === 'demo') return 700;  // 100 req/min
+  return 12000;                        // keyless ~5 req/min
+}
+
+function buildUrl(path, params) {
+  const { keyType } = getSettings();
+  const base = keyType === 'pro' ? PRO_BASE : API_BASE;
+  const url = new URL(base + path);
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+  }
+  return url.toString();
+}
+
+function headers() {
+  const { keyType, key } = getSettings();
+  if (keyType === 'demo' && key) return { 'x-cg-demo-api-key': key };
+  if (keyType === 'pro' && key) return { 'x-cg-pro-api-key': key };
+  return {};
+}
+
+export async function cg(path, params = {}, opts = {}) {
+  const ttl = opts.ttl ?? 60000;
+  const key = path + '?' + new URLSearchParams(params || {}).toString();
+  const hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+
+  const run = async () => {
+    const url = buildUrl(path, params);
+    let res;
+    try {
+      res = await fetch(url, { headers: headers() });
+    } catch (e) {
+      throw new Error('Network error reaching CoinGecko API: ' + e.message);
+    }
+    if (res.status === 429) {
+      const wait = getSettings().keyType === 'none' ? 65000 : 11000;
+      await new Promise(r => setTimeout(r, wait));
+      res = await fetch(url, { headers: headers() });
+    }
+    if (!res.ok) {
+      let msg = 'CoinGecko API error ' + res.status;
+      try { const j = await res.json(); if (j?.status?.error_message) msg += ': ' + j.status.error_message; } catch {}
+      throw new Error(msg);
+    }
+    const data = await res.json();
+    CACHE.set(key, { at: Date.now(), data });
+    return data;
+  };
+
+  // Serialize through the queue so keyless mode never bursts past ~5 req/min.
+  const task = queue.then(() => run());
+  queue = task.then(
+    () => new Promise(r => setTimeout(r, minIntervalMs())),
+    () => new Promise(r => setTimeout(r, minIntervalMs())),
+  );
+  return task;
+}
+
+// ---- formatting helpers ----
+export const fmt = {
+  usd(n, digits = 2) {
+    if (n === null || n === undefined || Number.isNaN(n)) return '—';
+    if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+    if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+    if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(2) + 'K';
+    return '$' + Number(n).toFixed(digits);
+  },
+  num(n, digits = 2) {
+    if (n === null || n === undefined || Number.isNaN(n)) return '—';
+    return Number(n).toLocaleString('en-US', { maximumFractionDigits: digits });
+  },
+  pct(n, digits = 1) {
+    if (n === null || n === undefined || Number.isNaN(n)) return '—';
+    const sign = n > 0 ? '+' : '';
+    return sign + Number(n).toFixed(digits) + '%';
+  },
+  price(n) {
+    if (n === null || n === undefined || Number.isNaN(n)) return '—';
+    if (n === 0) return '$0';
+    if (Math.abs(n) < 0.0001) return '$' + Number(n).toFixed(8);
+    if (Math.abs(n) < 0.01) return '$' + Number(n).toFixed(6);
+    if (Math.abs(n) < 1) return '$' + Number(n).toFixed(4);
+    return '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  },
+  timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return s + 's ago';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  },
+  date(ts) {
+    return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  },
+};
+
+export function el(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+}
+
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// CoinGecko attribution (API Terms §3 + attribution guide, approved form #4):
+// "Powered by CoinGecko API" with a hyperlink to the API page, font >= 10px
+// (see .attrib / .footer / .hint in css/style.css). Use ATTRIB_HTML wherever
+// an attribution is rendered as HTML; the plain text "Powered by CoinGecko
+// API" alone is NOT the approved form, so never render it without the link.
+export const ATTRIB_LINK = '<a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a>';
+export const ATTRIB_HTML = 'Powered by ' + ATTRIB_LINK;
+// On-chain panels (GeckoTerminal-sourced /onchain data) may add this too.
+export const GECKO_TERMINAL_HTML = 'On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noopener">GeckoTerminal</a>';
