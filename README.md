@@ -1,0 +1,87 @@
+# TailTerminal — Long-tail Solana Trading Terminal
+
+**One-line pitch:** A trading terminal for Solana's long tail — discover trending and newly-listed tokens, size positions by risk, backtest strategies on real price history, and paper-trade with live prices, plus wallet connect and Jupiter swap quotes.
+
+Built for the **Long Tail Hackathon** (Solana × CoinGecko API × Superteam), Trading & Financial Markets track, 1–15 December 2026. All code in this repo was written during the hackathon window.
+
+## Features
+
+- **Terminal layout** — markets rail (left), token chart & detail (center), trade ticket + pool activity (right), positions / open orders / history (bottom). Layout pattern follows a standard trading terminal (pair header strip, Chart/Depth/Trades tabs, timeframe row, order form with % sizing); all branding, colors and text are TailTerminal's own orange identity.
+- **Discovery** — trending coins, trending Solana pools, new Solana pools, and top Solana gainers/losers (long-tail filtered, market cap < $100M).
+- **Token detail** — live price, market data, candlestick chart (1D/7D/30D timeframes, OHLC legend of the last candle, dashed last-price line; line chart of closing prices as fallback when OHLC is unavailable), on-chain pool info, and a risk panel (liquidity, FDV, drawdown, pool age, mint/freeze authority).
+- **Position sizing** — risk-based calculator: account size, risk %, entry, stop-loss, take-profit → position size, notional, R:R, potential profit/loss, with risk warnings.
+- **Backtester** — SMA-crossover strategy on real historical prices (30/90/180 days) with equity curve, total return, win rate, max drawdown, and a trade list.
+- **Futures (paper only)** — simulated perpetual long/short positions with 1–20x leverage on live prices, in a trade-page layout (candlestick chart with 1D/7D/30D timeframes and OHLC legend on top; Long/Short + Market/Limit order form with margin % sizing and leverage buttons on the left; market panel with mark price, 24h high/low and volume on the right; open positions and closed journal below). Entry, margin, notional, liquidation price, unrealized P&L and ROE, auto-liquidation at the liquidation price. Limit orders rest locally and fill when the mark price crosses the limit. No on-chain perps execution, no real margin. Funding is not charged (CoinGecko has no funding-rate feed). There is no order book for paper perps — positions are simulated against the CoinGecko mark price, stated honestly in the UI.
+- **Trading Bot (paper only)** — automated simulated trading on live prices: grid (buy dips / sell rips), DCA (fixed buys on a schedule), and momentum (SMA trend-following, same rules as the backtester). Status, live P&L, open lots/positions, trade history and activity log, all stored locally. No real funds, no on-chain execution. Screenshot: [screenshots/bot.png](screenshots/bot.png).
+- **Whale Tracker (needs a Pro/Analyst API key)** — top holders, top traders and wallet PnL for a Solana token from the CoinGecko Analyst+ endpoints, plus a holders-snapshot diff (new / left / changed holders). Observation only: no trading, no execution. Addresses are pseudonymous — the app never claims who owns a wallet. Without a Pro/Analyst key the tab explains the requirement and shows no data at all (nothing fabricated). Status: built and error-handled, but **not yet verified live with an Analyst key** (the key had not arrived when this was built); keyless access was verified to return 401. Screenshot (keyless gate): [screenshots/whale.png](screenshots/whale.png).
+- **Paper trading** — virtual $10,000 portfolio, buy/sell at live prices, positions with unrealized P&L, trade journal, all stored locally.
+- **Trade ticket** — market and limit orders, 25%/50%/75%/MAX amount sizing from available balance, order size + estimated total. Limit orders rest locally and fill when the live price crosses your limit.
+- **Solana** — Phantom wallet connect, SOL balance via RPC, Jupiter swap quotes (with automatic fallback to the lite API), swap-transaction builder, and paper simulation.
+- **Lending (simulator only)** — live supply/borrow rates for Kamino and MarginFi, plus a borrow simulator: max borrow, health factor, liquidation price, interest per period. Simulated positions only — no on-chain borrowing.
+- **Staking (simulator only)** — staking options (native, JitoSOL, mSOL, Sanctum LSTs) with APY from public sources, plus a rewards simulator and APY comparison. Simulated positions only — no on-chain staking.
+
+## How to run
+
+No build step, no backend. Serve the folder with any static server:
+
+```bash
+# Python
+python3 -m http.server 8000
+# or Node
+npx serve .
+```
+
+Then open http://localhost:8000 in your browser.
+
+## How CoinGecko API is used
+
+CoinGecko API is the core data source of the product:
+
+- **Discovery:** `/search/trending`, `/onchain/networks/solana/trending_pools`, `/onchain/networks/solana/new_pools`, `/coins/markets` (Solana ecosystem, gainers/losers derived client-side).
+- **Token detail:** `/coins/{id}`, `/coins/{id}/market_chart`, `/onchain/networks/solana/tokens/{address}/info`, `.../tokens/{address}/pools`, `/onchain/networks/solana/pools/{pool}/ohlcv/day`.
+- **Candlestick chart:** `/coins/{id}/ohlc` (1D = 30-minute candles, 7D/30D = 4-hour candles) for coins; pool OHLCV (`/onchain/networks/solana/pools/{pool}/ohlcv/hour` for 1D, `/ohlcv/day` for 7D/30D) for on-chain tokens. If OHLC is unavailable, the chart falls back to a line chart of closing prices with an honest note — no candles are fabricated.
+- **Whale Tracker (Analyst+ only):** `/onchain/networks/solana/tokens/{address}/top_holders`, `.../top_traders`, `/onchain/wallets/{address}/pnl` — called only when a Pro/Analyst key is configured in Settings; without one the tab shows no data.
+- **Prices:** `/simple/price`, `/onchain/simple/networks/solana/token_price/{address}`.
+- **Backtester:** `/coins/{id}/market_chart` (historical prices).
+- **Futures (paper):** `/simple/price` for entry and mark prices; liquidation price is computed by TailTerminal as entry × (1 ∓ 1/leverage) ÷ (1 ± 0.5% maintenance margin).
+- **Trading Bot (paper):** `/simple/price` for live price ticks (every 30s); momentum also uses `/coins/{id}/market_chart` for daily closes.
+- **Lending/Staking simulators:** `/simple/price` for collateral/stake valuation; rates/APY come from the protocols' own public APIs (see those tabs for sources).
+
+**API access:** the app works without a key using the keyless Demo API (~5 req/min per IP) with aggressive caching (60s+) and request queueing. For higher limits, paste a Demo or Pro/Analyst key in **Settings** — it is stored only in your browser (localStorage) and never sent anywhere except `api.coingecko.com` / `pro-api.coingecko.com`. No key is ever committed to this repo (see `.env.example`). Analyst+ endpoints (top holders, top traders, wallet PnL) are called only by Whale Tracker and only when a Pro/Analyst key is configured; without one that tab explains the requirement and shows no data. Megafilter and news are not called by this app. The endpoints that need a key are all the `/onchain/*` ones (`/onchain/networks/solana/tokens/{address}/info`, `.../tokens/{address}/pools`, `/onchain/networks/solana/pools/{pool}/ohlcv/day`, `/onchain/networks/solana/trending_pools`, `/onchain/networks/solana/new_pools`, `/onchain/simple/networks/solana/token_price/{address}`) — CoinGecko returns 401 for browser-origin requests to these without a key (verified 3 Dec 2026: the same endpoints answer 200 to plain curl, but 401 as soon as an `Origin` header is present, so in any browser they need a Demo or Pro/Analyst key); without one they show an honest error pointing to Settings.
+
+Every screen that shows market data carries the attribution **"Powered by [CoinGecko API](https://www.coingecko.com/en/api/)"**. All scores, labels, risk signals and backtest results are computed by TailTerminal, not by CoinGecko.
+
+## How Solana is used
+
+- **Wallet:** Phantom connect (`window.solana`), SOL balance via the public Solana RPC (`getBalance`).
+- **Trading:** Jupiter quote API for swap quotes (SOL ↔ USDC and any selected token), swap-transaction building via Jupiter's `/swap` endpoint, and paper simulation of the same quotes.
+- **Tokens:** all discovery and trading is Solana-native (Solana ecosystem markets, Solana on-chain pools via GeckoTerminal, Solana mint addresses).
+- **Lending/Staking:** rates and APY from Solana protocols (Kamino, MarginFi, Jito, Marinade, Sanctum) via their public APIs; simulation only, no on-chain execution.
+
+## Screenshots
+
+Screenshots taken 2–3 Dec 2026 from the live app (keyless Demo API, real CoinGecko data). The terminal screenshot was re-taken 3 Dec after the candlestick chart was added:
+
+![Terminal — markets rail, token detail, trade ticket, pool activity](screenshots/terminal.png)
+*Terminal — markets rail, SOL candlestick chart (7D, 4-hour candles) with pair strip, OHLC legend and last-price line, trade ticket with % sizing, pool activity.*
+
+![Discovery — trending coins](screenshots/markets.png)
+*Discovery — trending coins with live prices and 24h changes.*
+
+![Futures (paper) — liquidation preview](screenshots/futures.png)
+*Futures (paper) — SOL candlestick chart, Long/Short + Market/Limit order form with leverage and liquidation preview, market panel, open positions and journal (re-taken 3 Dec 2026).*
+
+![Backtester — SOL 90-day SMA 10/30](screenshots/backtest.png)
+*Backtester — SOL 90-day SMA 10/30 run: total return, trades, max drawdown and equity curve.*
+
+## Notes & honest limitations
+
+- Paper trading only by default. Real swaps require connecting your own wallet and confirming in it; no real funds move unless you do.
+- All CoinGecko `/onchain/*` endpoints (token info/pools, pool OHLCV, trending/new pools, token prices) require at least a Demo API key **when called from a browser** — CoinGecko answers browser-origin requests to `/onchain/*` with 401 unless a key is sent (verified 3 Dec 2026: the same endpoints answer 200 to plain curl without an `Origin` header, and 401 with one). In keyless mode, on-chain features (mint-address token detail, trending/new pools) show an honest error and point to Settings; coin-id features work keyless.
+- Whale Tracker (top holders / top traders / wallet PnL) needs a Pro/Analyst key and has not yet been verified live with one — the Analyst key had not arrived when it was built. Its UI, request paths and error handling are built against the official endpoint reference (docs.coingecko.com), and keyless access was verified live to return 401.
+- Limit orders are local (stored in your browser) and fill against live CoinGecko prices; they are not on-chain orders.
+- The app was built 2–3 December 2026, inside the hackathon window, specifically for this submission.
+
+## License
+
+MIT — see `LICENSE`.

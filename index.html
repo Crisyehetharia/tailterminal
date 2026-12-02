@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TailTerminal — Long-tail Solana Trading Terminal</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo"><span class="logo-mark">◤</span> TailTerminal</span>
+    <span class="tagline">Long-tail Solana trading terminal</span>
+  </div>
+  <div class="top-actions">
+    <span id="api-status" class="api-status" title="CoinGecko API mode">API: keyless</span>
+    <button id="settings-btn" class="btn btn-ghost">⚙ Settings</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="terminal" class="tab active">Terminal</button>
+  <button data-tab="markets" class="tab">Markets</button>
+  <button data-tab="sizing" class="tab">Position Sizing</button>
+  <button data-tab="backtest" class="tab">Backtester</button>
+  <button data-tab="futures" class="tab">Futures</button>
+  <button data-tab="bot" class="tab">Trading Bot</button>
+  <button data-tab="whale" class="tab">Whale Tracker</button>
+  <button data-tab="lending" class="tab">Lending</button>
+  <button data-tab="staking" class="tab">Staking</button>
+  <button data-tab="solana" class="tab">Solana</button>
+</nav>
+
+<main>
+  <section id="tab-terminal" class="tab-panel active"></section>
+  <section id="tab-markets" class="tab-panel"></section>
+  <section id="tab-sizing" class="tab-panel"></section>
+  <section id="tab-backtest" class="tab-panel"></section>
+  <section id="tab-futures" class="tab-panel"></section>
+  <section id="tab-bot" class="tab-panel"></section>
+  <section id="tab-whale" class="tab-panel"></section>
+  <section id="tab-lending" class="tab-panel"></section>
+  <section id="tab-staking" class="tab-panel"></section>
+  <section id="tab-solana" class="tab-panel"></section>
+</main>
+
+<footer class="footer">
+  <span>Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a></span>
+  <span class="sep">·</span>
+  <span>Scores, labels and signals shown here are computed by TailTerminal, not by CoinGecko.</span>
+  <span class="sep">·</span>
+  <span>Paper trading only by default. Real swaps require your own wallet confirmation.</span>
+</footer>
+
+<div id="settings-modal" class="modal hidden">
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label>CoinGecko API key (optional)</label>
+    <select id="key-type">
+      <option value="none">None — keyless Demo API (~5 req/min, cached)</option>
+      <option value="demo">Demo API key (10,000 calls/mo, 100 req/min)</option>
+      <option value="pro">Pro / Analyst API key (500 req/min, Analyst+ endpoints)</option>
+    </select>
+    <input id="key-input" type="password" placeholder="Paste your CoinGecko API key" autocomplete="off">
+    <p class="hint">Your key is stored only in this browser (localStorage). It is never sent to any server of ours and never committed to the repo. Leave empty to use the keyless Demo API.</p>
+    <div class="modal-actions">
+      <button id="key-save" class="btn btn-primary">Save</button>
+      <button id="key-clear" class="btn btn-ghost">Clear key</button>
+      <button id="settings-close" class="btn btn-ghost">Close</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
