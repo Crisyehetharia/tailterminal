@@ -4,6 +4,14 @@
 // - Native staking APY estimate: Solana RPC getInflationRate +
 //   getVoteAccounts. Method (per spec): APY ~= network inflation x
 //   (1 - stake-weighted average validator commission).
+//   Primary source is data/native-apy.json, refreshed daily by GitHub
+//   Actions (scripts/update-native-apy.py + .github/workflows/
+//   update-apy.yml) — the public Solana RPC refuses browser requests
+//   (HTTP 403 "Access forbidden" on the Origin header), so the app
+//   reads the daily snapshot same-origin instead. If the file is
+//   missing/unreadable, the app falls back to a live RPC attempt and
+//   then to manual APY entry. The snapshot uses the exact same
+//   calcNativeApy() formula below as the live path.
 // - SOL price: CoinGecko /simple/price ("Powered by CoinGecko API").
 // NOT verified as live sources (checked, do not use):
 // - Sanctum Stat API (extra-api.sanctum.so /v1/apy/latest) answers but
@@ -117,6 +125,41 @@ function fmtApy(n) {
 
 function fmtClock(ts) {
   return new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function fmtDate(ts) {
+  return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function apyBadge(source) {
+  if (source === 'live') return ' <span class="badge">Live</span>';
+  if (source === 'daily') return ' <span class="badge">Daily</span>';
+  return ' <span class="badge">Manual</span>';
+}
+
+// Daily APY snapshot written by GitHub Actions (data/native-apy.json).
+// Same-origin fetch, so no CORS problem. Returns the same shape as the
+// live RPC path plus source: 'daily', or null when missing/invalid.
+async function loadDailyApy() {
+  try {
+    const res = await fetch('data/native-apy.json', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const j = await res.json();
+    if (!j || !Number.isFinite(Number(j.apyPct)) || Number(j.apyPct) <= 0) return null;
+    const fetchedAt = Date.parse(j.fetchedAt);
+    if (!Number.isFinite(fetchedAt)) return null;
+    return {
+      apyPct: Number(j.apyPct),
+      inflationPct: Number(j.inflationPct),
+      avgCommissionPct: Number(j.avgCommissionPct),
+      validators: Number(j.validators),
+      epoch: j.epoch ?? null,
+      fetchedAt,
+      source: 'daily',
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function rpc(method) {
@@ -248,7 +291,7 @@ export function renderStaking(el) {
     if (optionId === 'native') {
       const manual = state.manualApys.native;
       if (Number.isFinite(manual)) return { value: manual, source: 'manual' };
-      if (state.liveNative) return { value: state.liveNative.apyPct, source: 'live' };
+      if (state.liveNative) return { value: state.liveNative.apyPct, source: state.liveNative.source === 'daily' ? 'daily' : 'live' };
       return { value: null, source: null };
     }
     const manual = state.manualApys[optionId];
@@ -265,8 +308,13 @@ export function renderStaking(el) {
       const retry = out.apyStatus.querySelector('#sk-retry');
       if (retry) retry.addEventListener('click', loadLive);
     } else if (state.liveNative) {
-      out.apyStatus.innerHTML = '<div class="hint">Live native APY fetched ' + fmtClock(state.liveNative.fetchedAt)
-        + ' · Source: Solana RPC (api.mainnet-beta.solana.com)</div>';
+      if (state.liveNative.source === 'daily') {
+        out.apyStatus.innerHTML = '<div class="hint">Native APY as of ' + fmtDate(state.liveNative.fetchedAt)
+          + ' · Source: Solana RPC via daily update (GitHub Actions)</div>';
+      } else {
+        out.apyStatus.innerHTML = '<div class="hint">Live native APY fetched ' + fmtClock(state.liveNative.fetchedAt)
+          + ' · Source: Solana RPC (api.mainnet-beta.solana.com)</div>';
+      }
     } else {
       out.apyStatus.innerHTML = '';
     }
@@ -285,11 +333,15 @@ export function renderStaking(el) {
       const eff = effectiveApy(o.id);
       const manualVal = Number.isFinite(state.manualApys[o.id]) ? state.manualApys[o.id] : '';
       const source = o.id === 'native'
-        ? (eff.source === 'live' ? 'Solana RPC (live)' : eff.source === 'manual' ? 'Manual override' : 'Solana RPC (failed)')
+        ? (eff.source === 'live' ? 'Solana RPC (live)'
+          : eff.source === 'daily' ? 'Solana RPC (daily update)'
+          : eff.source === 'manual' ? 'Manual override' : 'Solana RPC (failed)')
         : 'Live APY unavailable';
-      const updated = o.id === 'native' && state.liveNative ? fmtClock(state.liveNative.fetchedAt) : '—';
+      const updated = o.id === 'native' && state.liveNative
+        ? (state.liveNative.source === 'daily' ? fmtDate(state.liveNative.fetchedAt) : fmtClock(state.liveNative.fetchedAt))
+        : '—';
       const apyCell = eff.value !== null
-        ? fmtApy(eff.value) + (eff.source === 'live' ? ' <span class="badge">Live</span>' : ' <span class="badge">Manual</span>')
+        ? fmtApy(eff.value) + apyBadge(eff.source)
         : '<span class="hint">Enter APY →</span>';
       return `<tr data-option="${o.id}" style="cursor:pointer" title="Click to use in the simulator">
         <td><strong>${esc(o.name)}</strong><br><span class="hint">${esc(o.detail)}</span></td>
@@ -327,10 +379,11 @@ export function renderStaking(el) {
         if (tr) {
           const eff = effectiveApy(id);
           tr.children[1].innerHTML = eff.value !== null
-            ? fmtApy(eff.value) + (eff.source === 'live' ? ' <span class="badge">Live</span>' : ' <span class="badge">Manual</span>')
+            ? fmtApy(eff.value) + apyBadge(eff.source)
             : '<span class="hint">Enter APY →</span>';
           if (id === 'native') {
             tr.children[2].textContent = eff.source === 'live' ? 'Solana RPC (live)'
+              : eff.source === 'daily' ? 'Solana RPC (daily update)'
               : eff.source === 'manual' ? 'Manual override' : 'Solana RPC (failed)';
           }
         }
@@ -351,7 +404,7 @@ export function renderStaking(el) {
       const eff = effectiveApy(optionId);
       inputs.apy.value = eff.value !== null ? String(eff.value) : '';
       out.apyNote.textContent = eff.value !== null
-        ? 'APY prefilled from the ' + (eff.source === 'live' ? 'live' : 'manual') + ' value for ' + OPTIONS.find(o => o.id === optionId).name + '. Edit it if you disagree.'
+        ? 'APY prefilled from the ' + (eff.source === 'live' ? 'live' : eff.source === 'daily' ? 'daily-updated' : 'manual') + ' value for ' + OPTIONS.find(o => o.id === optionId).name + '. Edit it if you disagree.'
         : 'No live APY for this option — enter the APY manually (check the provider’s own page).';
     }
     recompute();
@@ -394,7 +447,7 @@ export function renderStaking(el) {
         ? amount * eff.value / 100 : null;
       return `<tr>
         <td><strong>${esc(o.name)}</strong> <span class="hint">${esc(o.kind)}</span></td>
-        <td>${eff.value !== null ? fmtApy(eff.value) + (eff.source === 'live' ? ' <span class="badge">Live</span>' : ' <span class="badge">Manual</span>') : '—'}</td>
+        <td>${eff.value !== null ? fmtApy(eff.value) + apyBadge(eff.source) : '—'}</td>
         <td>${rewardYear === null ? '—' : fmtSol(rewardYear, 4)
           + (state.solPrice > 0 ? ' (' + fmt.usd(rewardYear * state.solPrice) + ')' : '')}</td>
       </tr>`;
@@ -464,6 +517,21 @@ export function renderStaking(el) {
     state.liveLoading = true;
     state.liveError = null;
     renderApyTable();
+    // 1) Daily snapshot (GitHub Actions) — same-origin file, no CORS issue.
+    const daily = await loadDailyApy();
+    if (daily) {
+      state.liveNative = daily;
+      state.liveLoading = false;
+      renderApyTable();
+      if (inputs.option.value === 'native' && !apyTouched) {
+        inputs.apy.value = String(daily.apyPct);
+        out.apyNote.textContent = 'APY prefilled from the daily-updated value for Native staking. Edit it if you disagree.';
+      }
+      recompute();
+      return;
+    }
+    // 2) Live RPC attempt (fails from browsers — public RPC refuses Origin
+    //    headers — but works in some non-browser contexts).
     try {
       const [inflation, voteAccounts] = await Promise.all([
         rpc('getInflationRate'),
@@ -475,6 +543,7 @@ export function renderStaking(el) {
         ...calc,
         epoch: inflation.epoch ?? null,
         fetchedAt: Date.now(),
+        source: 'live',
       };
     } catch (e) {
       // The public Solana RPC (api.mainnet-beta.solana.com) refuses requests
