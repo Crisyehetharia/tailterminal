@@ -51,7 +51,7 @@ const LIQ_WARN_PCT = 5; // liquidation closer than this is always warned, any pr
 const HF_WARN = 1.2; // lending health factor below this is warned (lending.js agrees)
 const HF_CRITICAL = 1; // health factor below this is already liquidatable
 
-export const PROFILE_LIMITS = {
+ export const PROFILE_LIMITS = {
   conservative: { label: 'Conservative', maxLeverage: 2, maxSinglePct: 10 },
   moderate: { label: 'Moderate', maxLeverage: 5, maxSinglePct: 25 },
   aggressive: { label: 'Aggressive', maxLeverage: 10, maxSinglePct: 50 },
@@ -545,9 +545,9 @@ export function renderRisk(panel) {
     <div class="card" style="margin-top:16px">
       <h2 style="margin-top:0">Portfolio summary</h2>
       <p class="hint">${pricesLoading ? 'Loading live prices…' : priceErrors.length ? 'Live prices unavailable — positions are shown as unvalued.' : 'Prices live from CoinGecko.'}</p>
-      <div class="kv"><span class="k">Total portfolio value</span><span class="v"><b>${fmt.usd(s.total)}</b></span></div>
+      <div class="kv"><span class="k">Total portfolio value</span><span class="v"><b>${fmt.bal(s.total)}</b></span></div>
       <table><thead><tr><th>Bucket</th><th>Value</th><th>% of total</th></tr></thead><tbody>
-        ${s.allocation.map(a => `<tr><td>${esc(a.label)}</td><td>${a.empty ? '<span class="hint">no positions</span>' : isNum(a.value) ? fmt.usd(a.value) : '—'}</td><td>${a.empty || !isNum(a.value) || s.total <= 0 ? '—' : fmtPct(a.value / s.total * 100)}</td></tr>`).join('')}
+        ${s.allocation.map(a => `<tr><td>${esc(a.label)}</td><td>${a.empty ? '<span class="hint">no positions</span>' : isNum(a.value) ? fmt.bal(a.value) : '—'}</td><td>${a.empty || !isNum(a.value) || s.total <= 0 ? '—' : fmtPct(a.value / s.total * 100)}</td></tr>`).join('')}
       </tbody></table>
       ${s.unvalued.length ? `<p class="hint">Unvalued — excluded from total: ${esc(s.unvalued.join(', '))}. Prices were unavailable for these positions.</p>` : ''}
       <p class="hint">Staking and lending are standalone simulators — saving one does not deduct cash, so their value is <b>not</b> added to the total above (adding it would double-count the cash).</p>
@@ -598,7 +598,7 @@ export function renderRisk(panel) {
     <div class="card" style="margin-top:16px">
       <h2 style="margin-top:0">Concentration</h2>
       ${s.concentration
-        ? `<p>Largest single exposure: <b>${esc(s.concentration.label)}</b> — ${fmt.usd(s.concentration.value)} (${fmtPct(s.concentrationPct)} of total).</p>`
+        ? `<p>Largest single exposure: <b>${esc(s.concentration.label)}</b> — ${fmt.bal(s.concentration.value)} (${fmtPct(s.concentrationPct)} of total).</p>`
         : '<p class="hint">No funded positions to measure concentration.</p>'}
       <p class="hint">Concentration counts funded positions only (spot, futures, LP) and uses position value — margin + uPnL for futures — not notional. Staking and lending are standalone simulations.</p>
     </div>
