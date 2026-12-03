@@ -12,14 +12,45 @@ let queue = Promise.resolve();
 export const DEFAULT_SLIPPAGE_PCT = 0.1; // simulated execution slippage, %
 export const MAX_SLIPPAGE_PCT = 5;         // settings UI caps the value here
 
+// Display / localization settings (all stored in the same `tt_settings`
+// object as the API key + slippage). Every value is validated against an
+// allowlist on read — anything missing or invalid falls back to the
+// default, never a guessed value.
+export const NUMBER_FORMATS = {
+  us: { group: ',', dec: '.', label: '1,234,567.89' },
+  eu: { group: '.', dec: ',', label: '1.234.567,89' },
+  fr: { group: ' ', dec: ',', label: '1 234 567,89' },
+};
+export const NUMBER_FORMAT_KEYS = Object.keys(NUMBER_FORMATS);
+export const DATE_FORMAT_KEYS = ['mdy', 'dmy', 'ymd']; // MM/DD/YYYY, DD/MM/YYYY, YYYY-MM-DD
+export const TIME_FORMAT_KEYS = ['12h', '24h'];
+export const TIMEZONES = ['Asia/Jakarta', 'Asia/Singapore', 'UTC', 'America/New_York', 'America/Los_Angeles', 'Europe/London'];
+export const CURRENCY_KEYS = ['USD', 'IDR'];
+export const FONT_KEYS = ['system', 'mono'];
+export const WEEK_BEGIN_KEYS = ['monday', 'sunday'];
+
 export function getSettings() {
-  try {
-    const s = JSON.parse(localStorage.getItem('tt_settings') || '{}');
-    return { keyType: s.keyType || 'none', key: s.key || '', slippagePct: getSlippagePct(s.slippagePct) };
-  } catch {
-    return { keyType: 'none', key: '', slippagePct: DEFAULT_SLIPPAGE_PCT };
-  }
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem('tt_settings') || '{}') || {}; } catch { s = {}; }
+  return {
+    keyType: s.keyType || 'none',
+    key: s.key || '',
+    slippagePct: getSlippagePct(s.slippagePct),
+    hideBalances: s.hideBalances === true,
+    numberFormat: NUMBER_FORMAT_KEYS.includes(s.numberFormat) ? s.numberFormat : 'us',
+    dateFormat: DATE_FORMAT_KEYS.includes(s.dateFormat) ? s.dateFormat : 'mdy',
+    timeFormat: TIME_FORMAT_KEYS.includes(s.timeFormat) ? s.timeFormat : '12h',
+    timezone: TIMEZONES.includes(s.timezone) ? s.timezone : 'Asia/Jakarta',
+    currency: CURRENCY_KEYS.includes(s.currency) ? s.currency : 'USD',
+    font: FONT_KEYS.includes(s.font) ? s.font : 'system',
+    weekBeginsOn: WEEK_BEGIN_KEYS.includes(s.weekBeginsOn) ? s.weekBeginsOn : 'monday',
+  };
 }
+
+// The display settings (everything except key/keyType/slippagePct).
+// Used to decide whether saving settings must reload the page so the new
+// display takes effect on already-rendered tabs.
+export const DISPLAY_SETTING_KEYS = ['hideBalances', 'numberFormat', 'dateFormat', 'timeFormat', 'timezone', 'currency', 'font', 'weekBeginsOn'];
 
 // Shared simulated-execution slippage for spot, futures and backtester
 // market fills (one setting, default 0.1%). Accepts an explicit raw value
@@ -45,6 +76,50 @@ export function slipPrice(price, pct, worse) {
 export function saveSettings(s) {
   localStorage.setItem('tt_settings', JSON.stringify(s));
   CACHE.clear();
+}
+
+// ---- USDT -> IDR rate (display currency only) ----
+// Cached in localStorage as { rate, at }; refreshed at most once an hour.
+// fmt is synchronous, so it only ever reads this cache — when no rate is
+// cached, amounts fall back to USD and the Settings drawer says so.
+const IDR_RATE_KEY = 'tt_idr_rate';
+const IDR_RATE_TTL_MS = 3600e3;
+
+export function getIdrRateInfo() {
+  try {
+    const v = JSON.parse(localStorage.getItem(IDR_RATE_KEY) || 'null');
+    if (v && Number.isFinite(v.rate) && v.rate > 0 && Number.isFinite(v.at)) return v;
+  } catch { /* fall through */ }
+  return null;
+}
+
+export async function refreshIdrRate() {
+  const cached = getIdrRateInfo();
+  if (cached && Date.now() - cached.at < IDR_RATE_TTL_MS) return cached;
+  try {
+    const data = await cg('/simple/price', { ids: 'tether', vs_currencies: 'idr' }, { ttl: IDR_RATE_TTL_MS });
+    const rate = Number(data?.tether?.idr);
+    if (Number.isFinite(rate) && rate > 0) {
+      const info = { rate, at: Date.now() };
+      try { localStorage.setItem(IDR_RATE_KEY, JSON.stringify(info)); } catch { /* ignore */ }
+      return info;
+    }
+  } catch { /* keep the old cache (or null) — the UI falls back to USD */ }
+  return cached;
+}
+
+// Display currency: USD always works; IDR only when a cached rate exists.
+function getCurrency() {
+  const s = getSettings();
+  if (s.currency === 'IDR') {
+    const info = getIdrRateInfo();
+    if (info) return { code: 'IDR', rate: info.rate };
+  }
+  return { code: 'USD', rate: 1 };
+}
+
+export function balancesHidden() {
+  try { return getSettings().hideBalances === true; } catch { return false; }
 }
 
 function minIntervalMs() {
@@ -110,17 +185,58 @@ export async function cg(path, params = {}, opts = {}) {
 }
 
 // ---- formatting helpers ----
+// Number grouping / decimal separator follow the Number format setting;
+// money follows the Currency setting (USD $, or IDR Rp at the cached
+// USDT->IDR rate — USD fallback when no rate is cached). All of these read
+// the settings live on every call, so a changed setting takes effect on
+// the next render (the app reloads on Save when a display setting changed).
+function fmtParts(n, digits) {
+  const f = NUMBER_FORMATS[getSettings().numberFormat] || NUMBER_FORMATS.us;
+  const fixed = Math.abs(n).toFixed(digits);
+  const [i, frac] = fixed.split('.');
+  return {
+    sign: n < 0 ? '-' : '',
+    int: i.replace(/\B(?=(\d{3})+(?!\d))/g, f.group),
+    frac: frac || '',
+    dec: f.dec,
+  };
+}
+
+// Fixed digits, grouping + decimal separator per the Number format setting.
+function grouped(n, digits) {
+  const p = fmtParts(n, digits);
+  return p.sign + p.int + (digits > 0 ? p.dec + p.frac : '');
+}
+
+// Like toLocaleString maximumFractionDigits: up to `maxDigits` decimals,
+// trailing zeros trimmed, grouping + decimal separator per the setting.
+function groupedMax(n, maxDigits) {
+  let fixed = Math.abs(n).toFixed(maxDigits);
+  if (fixed.includes('.')) fixed = fixed.replace(/0+$/, '').replace(/\.$/, '');
+  const [i, frac] = fixed.split('.');
+  const f = NUMBER_FORMATS[getSettings().numberFormat] || NUMBER_FORMATS.us;
+  return (n < 0 ? '-' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, f.group) + (frac ? f.dec + frac : '');
+}
+
 export const fmt = {
   usd(n, digits = 2) {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
-    if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-    if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
-    if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(2) + 'K';
-    return '$' + Number(n).toFixed(digits);
+    const cur = getCurrency();
+    const v = n * cur.rate;
+    const sym = cur.code === 'IDR' ? 'Rp' : '$';
+    if (Math.abs(v) >= 1e9) return sym + grouped(v / 1e9, 2) + 'B';
+    if (Math.abs(v) >= 1e6) return sym + grouped(v / 1e6, 2) + 'M';
+    if (Math.abs(v) >= 1e3) return sym + grouped(v / 1e3, 2) + 'K';
+    return sym + grouped(v, digits);
+  },
+  // Balance figure: masked as ••• when Hide Balances is on, otherwise fmt.usd.
+  // Prices and trade amounts must use fmt.price / fmt.usd, never this.
+  bal(n, digits = 2) {
+    return balancesHidden() ? '•••' : fmt.usd(n, digits);
   },
   num(n, digits = 2) {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
-    return Number(n).toLocaleString('en-US', { maximumFractionDigits: digits });
+    return groupedMax(Number(n), digits);
   },
   pct(n, digits = 1) {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
@@ -129,11 +245,16 @@ export const fmt = {
   },
   price(n) {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
-    if (n === 0) return '$0';
-    if (Math.abs(n) < 0.0001) return '$' + Number(n).toFixed(8);
-    if (Math.abs(n) < 0.01) return '$' + Number(n).toFixed(6);
-    if (Math.abs(n) < 1) return '$' + Number(n).toFixed(4);
-    return '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const cur = getCurrency();
+    const v = n * cur.rate;
+    const sym = cur.code === 'IDR' ? 'Rp' : '$';
+    if (v === 0) return sym + '0';
+    // Precision tiers follow the CONVERTED value, so an IDR price never
+    // shows 8 decimals of rupiah for a sub-cent token.
+    if (Math.abs(v) < 0.0001) return sym + grouped(v, 8);
+    if (Math.abs(v) < 0.01) return sym + grouped(v, 6);
+    if (Math.abs(v) < 1) return sym + grouped(v, 4);
+    return sym + groupedMax(v, 2);
   },
   timeAgo(ts) {
     const s = Math.floor((Date.now() - ts) / 1000);
@@ -142,8 +263,40 @@ export const fmt = {
     if (s < 86400) return Math.floor(s / 3600) + 'h ago';
     return Math.floor(s / 86400) + 'd ago';
   },
+  // Date + time, all three parts driven by settings:
+  // Date format (MM/DD/YYYY, DD/MM/YYYY, YYYY-MM-DD), Time format
+  // (12/24 hour) and Timezone (via Intl; invalid zones fall back to UTC).
   date(ts) {
-    return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const s = getSettings();
+    const tz = TIMEZONES.includes(s.timezone) ? s.timezone : 'Asia/Jakarta';
+    const hour12 = s.timeFormat !== '24h';
+    let p;
+    try {
+      const dtf = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12,
+      });
+      p = {};
+      for (const part of dtf.formatToParts(new Date(ts))) p[part.type] = part.value;
+    } catch {
+      const d = new Date(ts);
+      const h24 = d.getUTCHours();
+      p = {
+        year: String(d.getUTCFullYear()),
+        month: String(d.getUTCMonth() + 1).padStart(2, '0'),
+        day: String(d.getUTCDate()).padStart(2, '0'),
+        hour: String(hour12 ? ((h24 % 12) || 12) : h24).padStart(2, '0'),
+        minute: String(d.getUTCMinutes()).padStart(2, '0'),
+        dayPeriod: h24 < 12 ? 'AM' : 'PM',
+      };
+    }
+    let hour = p.hour;
+    if (hour === '24') hour = '00'; // some engines report midnight as 24 with hour12:false
+    const dateStr = s.dateFormat === 'dmy' ? `${p.day}/${p.month}/${p.year}`
+      : s.dateFormat === 'ymd' ? `${p.year}-${p.month}-${p.day}`
+      : `${p.month}/${p.day}/${p.year}`;
+    const timeStr = hour12 ? `${hour}:${p.minute} ${(p.dayPeriod || '').trim()}`.trim() : `${hour}:${p.minute}`;
+    return dateStr + ', ' + timeStr;
   },
 };
 
