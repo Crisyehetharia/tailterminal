@@ -7,10 +7,10 @@
 // NOTE: AMM long-tail tokens have no central order book, and CoinGecko has no
 // order-book endpoint for them — so the right rail shows live POOL ACTIVITY
 // (buys/sells/volume) instead of a fabricated order book.
-import { cg, fmt, el, esc } from './api.js';
+import { cg, fmt, el, esc, getSlippagePct } from './api.js';
 import {
   loadPaperState, savePaperState, applyPaperTrade, paperPosKey,
-  notifyPaperChanged, START_CASH,
+  notifyPaperChanged, START_CASH, calcSpotFill,
 } from './paper.js';
 import { renderToken } from './token.js';
 
@@ -260,11 +260,24 @@ export function renderTerminal(panel) {
     const px = ticketPrice();
     if (!Number.isFinite(raw) || raw <= 0) { $('tt-equiv').textContent = ''; $('tt-total').textContent = '—'; $('tt-size').textContent = '—'; return; }
     if (!Number.isFinite(px) || px <= 0) { $('tt-equiv').textContent = ''; $('tt-total').textContent = '—'; $('tt-size').textContent = '—'; return; }
-    const qty = amountMode === 'usd' ? raw / px : raw;
-    const total = qty * px;
+    const qty0 = amountMode === 'usd' ? raw / px : raw;
+    let qty = qty0;
+    let total = qty * px;
+    let execNote = '';
+    if (orderType === 'market') {
+      // Market estimate includes simulated slippage (exec price shifted
+      // against you); limit estimates stay at the limit price, no slippage.
+      const fill = side === 'BUY' && amountMode === 'usd'
+        ? calcSpotFill({ side, price: px, usd: raw, slippagePct: getSlippagePct() })
+        : calcSpotFill({ side, price: px, qty: qty0, slippagePct: getSlippagePct() });
+      if (fill.error) { $('tt-equiv').textContent = ''; $('tt-total').textContent = '—'; $('tt-size').textContent = '—'; return; }
+      qty = fill.qty;
+      total = fill.total;
+      execNote = ' (exec ' + fmt.price(fill.execPrice) + ', incl. ' + getSlippagePct() + '% simulated slippage)';
+    }
     $('tt-equiv').textContent = amountMode === 'usd'
-      ? fmt.usd(raw) + ' ≈ ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' at ' + fmt.price(px)
-      : fmt.num(raw, 6) + ' ' + selected.symbol + ' ≈ ' + fmt.usd(total) + ' at ' + fmt.price(px);
+      ? fmt.usd(raw) + ' ≈ ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' at ' + fmt.price(px) + execNote
+      : fmt.num(raw, 6) + ' ' + selected.symbol + ' ≈ ' + fmt.usd(total) + ' at ' + fmt.price(px) + execNote;
     $('tt-size').textContent = fmt.num(qty, 6) + ' ' + selected.symbol;
     $('tt-total').textContent = fmt.usd(total);
   }
@@ -354,14 +367,22 @@ export function renderTerminal(panel) {
     const qty = amountMode === 'usd' ? raw / px : raw;
     const key = paperPosKey(selected);
     if (orderType === 'market') {
+      // Market fill with simulated slippage: USD buys spend exactly `raw`
+      // (fewer units); the journal entry records the exec price + cost.
+      const fill = side === 'BUY' && amountMode === 'usd'
+        ? calcSpotFill({ side, price: px, usd: raw, slippagePct: getSlippagePct() })
+        : calcSpotFill({ side, price: px, qty, slippagePct: getSlippagePct() });
+      if (fill.error) { setTicketMsg(fill.error, true); return; }
+      const fillQty = fill.qty;
       const st = loadPaperState();
-      const res = applyPaperTrade(st, { side, key, symbol: selected.symbol, qty, price: px });
+      const res = applyPaperTrade(st, { side, key, symbol: selected.symbol, qty: fillQty, price: fill.execPrice });
       if (!res.ok) { setTicketMsg(res.error, true); return; }
+      if (st.trades[0]) st.trades[0].slippageUsd = fill.slippageUsd;
       savePaperState(st);
       notifyPaperChanged();
       $('tt-amount').value = '';
-      setTicketMsg((side === 'BUY' ? 'Bought ' : 'Sold ') + fmt.num(qty, 6) + ' ' + selected.symbol
-        + ' for ' + fmt.usd(qty * px) + ' at ' + fmt.price(px) + ' (paper).', false);
+      setTicketMsg((side === 'BUY' ? 'Bought ' : 'Sold ') + fmt.num(fillQty, 6) + ' ' + selected.symbol
+        + ' for ' + fmt.usd(fill.total) + ' at ' + fmt.price(fill.execPrice) + ' (paper; simulated slippage ' + fmt.usd(fill.slippageUsd) + ').', false);
       renderTicket();
       renderBottom();
       return;
