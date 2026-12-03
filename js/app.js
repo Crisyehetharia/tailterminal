@@ -15,6 +15,7 @@ import { renderStaking } from './staking.js';
 import { renderSolana } from './solana.js';
 import { renderLiquidity } from './liquidity.js';
 import { renderRisk } from './risk.js';
+import { renderKyc } from './kyc.js';
 
 // Shared state: the token currently selected anywhere in the app.
 // { kind: 'coin' (CoinGecko id) | 'token' (Solana mint address), id, address, symbol, name }
@@ -40,6 +41,7 @@ const RENDERERS = {
   solana: renderSolana,
   liquidity: renderLiquidity,
   risk: renderRisk,
+  kyc: renderKyc,
 };
 const done = {};
 
