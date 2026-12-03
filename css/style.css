@@ -26,7 +26,7 @@ body {
    open-source cryptocons icon set (img/coingecko-symbol.svg) — NOT the 2025
    CoinGecko logo (the official brand kit could not be downloaded directly).
    Unmodified: no recolour, no squash/skew/rotate. It is a watermark, not a
-   legible logo placement: opacity 0.05 keeps text readable and the page
+   legible logo placement: opacity 0.15 keeps text readable and the page
    usable, it never intercepts clicks (pointer-events: none), it is fixed so
    it cannot shift the layout, and it sits below the modal (50), wallet menu
    (60), snow (30) and Christmas decor (20). The sharp, legible CoinGecko
@@ -36,7 +36,7 @@ body::before {
   content: "";
   position: fixed; inset: 0; z-index: 0;
   background: url(../img/coingecko-symbol.svg) center / 480px no-repeat;
-  opacity: .05;
+  opacity: .15;
   pointer-events: none;
 }
 @media (max-width: 760px) {
