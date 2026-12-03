@@ -13,8 +13,11 @@
 //     { id, coinId, symbol, side: 'long'|'short', leverage, entryPrice,
 //       margin, notional, qty, liqPrice?, openedAt }
 //   tt_lp_positions_v1    LP positions (built by js/liquidity.js)
+//     { id, pair, symbolA, symbolB, idA, idB, qtyA, qtyB, priceA, priceB,
+//       lpTokens, usdValue, tvl, volume24h, feeTier, createdAt }
+//     — normalized on read to the internal shape
 //     { pool, tokenA, tokenB, amountA, amountB, entryPriceA, entryPriceB,
-//       lpTokens, share, openedAt }
+//       lpTokens, openedAt } (the older direct shape is still accepted).
 //   tt_lending_v1         simulated loans
 //     { asset, qty, price, ltvPct, liqPct, borrowUsd, apyPct, days,
 //       healthFactor, liquidationPrice, interest, totalRepay, savedAt }
@@ -200,12 +203,25 @@ function loadAllState() {
   const lp = [];
   if (Array.isArray(lpRaw)) {
     for (const p of lpRaw) {
-      if (!p || typeof p.tokenA !== 'string' || typeof p.tokenB !== 'string'
-        || !isNum(p.amountA) || p.amountA <= 0
-        || !isNum(p.amountB) || p.amountB <= 0
-        || !isNum(p.entryPriceA) || p.entryPriceA <= 0
-        || !isNum(p.entryPriceB) || p.entryPriceB <= 0) { skipped.lp++; continue; }
-      lp.push(p);
+      // liquidity.js writes { pair, symbolA, symbolB, qtyA, qtyB, priceA,
+      // priceB, lpTokens, createdAt }; normalize it to the internal shape.
+      // The older direct shape { pool, tokenA, tokenB, amountA, amountB,
+      // entryPriceA, entryPriceB } is still accepted as-is.
+      const norm = (p && typeof p.symbolA === 'string' && typeof p.symbolB === 'string')
+        ? {
+            pool: typeof p.pair === 'string' ? p.pair : (p.symbolA + '/' + p.symbolB),
+            tokenA: p.symbolA, tokenB: p.symbolB,
+            amountA: p.qtyA, amountB: p.qtyB,
+            entryPriceA: p.priceA, entryPriceB: p.priceB,
+            lpTokens: p.lpTokens, openedAt: p.createdAt,
+          }
+        : p;
+      if (!norm || typeof norm.tokenA !== 'string' || typeof norm.tokenB !== 'string'
+        || !isNum(norm.amountA) || norm.amountA <= 0
+        || !isNum(norm.amountB) || norm.amountB <= 0
+        || !isNum(norm.entryPriceA) || norm.entryPriceA <= 0
+        || !isNum(norm.entryPriceB) || norm.entryPriceB <= 0) { skipped.lp++; continue; }
+      lp.push(norm);
     }
   }
 
