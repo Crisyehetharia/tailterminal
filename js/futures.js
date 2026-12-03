@@ -78,6 +78,19 @@ export function loadWallet() {
 }
 export function saveWallet(w) { localStorage.setItem(WALLET_KEY, JSON.stringify(w)); }
 
+// Pure: simulated Deposit / Withdraw on a paper-wallet snapshot.
+// Virtual USD only — no real money moves, no on-chain call, no Phantom
+// interaction. Returns { wallet } on success or { error } on bad input.
+export function applyPaperDeposit(wallet, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return { error: 'Enter an amount greater than 0.' };
+  return { wallet: { ...wallet, balance: wallet.balance + amount } };
+}
+export function applyPaperWithdraw(wallet, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return { error: 'Enter an amount greater than 0.' };
+  if (amount > wallet.balance) return { error: 'Insufficient paper balance — withdraw cannot exceed the available balance.' };
+  return { wallet: { ...wallet, balance: wallet.balance - amount } };
+}
+
 // ---------- limit orders (resting, paper) ----------
 
 const LIMIT_KEY = 'tt_futures_orders_v1'; // resting limit orders
@@ -237,6 +250,15 @@ export function renderFutures(panel) {
     walletEl.innerHTML = `<h3 style="margin-top:0">Paper futures wallet</h3>
       <p>Available balance: <b>${esc(fmt.usd(w.balance))}</b> &nbsp;·&nbsp; Margin locked in open positions: <b>${esc(fmt.usd(lockedMargin()))}</b> &nbsp;·&nbsp; Total equity: <b>${esc(fmt.usd(w.balance + lockedMargin()))}</b></p>
       <p class="hint">Virtual USD only — starts at ${esc(fmt.usd(START_BALANCE))}. <button class="btn btn-ghost" id="tt-fut-reset">Reset wallet</button></p>
+      <div class="dep-wd">
+        <p class="hint" style="margin-top:10px"><b>Deposit / Withdraw (Simulated)</b> — virtual funds only, no real money moves.</p>
+        <div class="form-row">
+          <div><input id="tt-fut-dep-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (USD)" value="100"></div>
+          <div style="flex:0 0 auto"><button class="btn" id="tt-fut-deposit" type="button">Deposit</button></div>
+          <div style="flex:0 0 auto"><button class="btn" id="tt-fut-withdraw" type="button">Withdraw</button></div>
+        </div>
+        <p class="hint" id="tt-fut-dep-msg" role="status"></p>
+      </div>
       <div id="tt-fut-wallet-status"></div>`;
     walletEl.querySelector('#tt-fut-reset').addEventListener('click', () => {
       if (!confirm('Reset the paper futures wallet to ' + fmt.usd(START_BALANCE) + ' and clear all open positions, limit orders and journal?')) return;
@@ -246,6 +268,25 @@ export function renderFutures(panel) {
       saveLimitOrders([]);
       renderWallet(); renderOpen(); renderClosed(); renderLimits();
     });
+    // Simulated deposit / withdraw: virtual USD in/out of the paper wallet.
+    // Never touches the real SOL balance and never calls Phantom.
+    function depWithdraw(kind) {
+      const amount = Number(walletEl.querySelector('#tt-fut-dep-amt').value);
+      const res = kind === 'deposit' ? applyPaperDeposit(wallet(), amount) : applyPaperWithdraw(wallet(), amount);
+      if (res.error) {
+        const m = walletEl.querySelector('#tt-fut-dep-msg');
+        if (m) m.textContent = res.error;
+        return;
+      }
+      saveWallet(res.wallet);
+      renderWallet();
+      renderPreview();
+      const m2 = walletEl.querySelector('#tt-fut-dep-msg');
+      if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
+        + fmt.usd(amount) + ' (simulated). New balance: ' + fmt.usd(res.wallet.balance) + '.';
+    }
+    walletEl.querySelector('#tt-fut-deposit').addEventListener('click', () => depWithdraw('deposit'));
+    walletEl.querySelector('#tt-fut-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
     renderFutWalletStatus();
   }
 
