@@ -237,6 +237,28 @@ main { max-width: 1440px; }
 @media (max-width: 760px) {
   .drawer { width: 92vw; }
 }
+/* ---- Hamburger sidebar drawer (left panel, Polyester-style) ---- */
+.top-left { display: flex; gap: 12px; align-items: center; }
+.sidebar-drawer {
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 71;
+  width: 320px; max-width: 92vw;
+  background: var(--panel); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  box-shadow: 8px 0 24px rgba(0,0,0,.35);
+}
+.sidebar-drawer.hidden { display: none; }
+.side-item {
+  display: block; width: 100%; text-align: left;
+  background: none; border: none; border-bottom: 1px solid var(--border);
+  color: var(--text); font: inherit; font-size: 15px;
+  padding: 11px 2px; cursor: pointer; text-decoration: none;
+}
+.side-item:hover { color: var(--muted); }
+.side-ann { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.side-ann b { display: block; }
+.side-ann span { color: var(--muted); }
+.addr-flash { outline: 2px solid #f2c14e; outline-offset: 2px; border-radius: 6px; }
+#sidebar-legal-back { margin: 14px 0 4px; }
 /* Toggle switch (Hide Balances). */
 .switch { position: relative; display: inline-block; width: 44px; height: 24px; flex: 0 0 auto; }
 .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
