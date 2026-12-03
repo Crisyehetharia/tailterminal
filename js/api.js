@@ -9,13 +9,37 @@ const PRO_BASE = 'https://pro-api.coingecko.com/api/v3';
 const CACHE = new Map(); // key -> { at, data }
 let queue = Promise.resolve();
 
+export const DEFAULT_SLIPPAGE_PCT = 0.1; // simulated execution slippage, %
+export const MAX_SLIPPAGE_PCT = 5;         // settings UI caps the value here
+
 export function getSettings() {
   try {
     const s = JSON.parse(localStorage.getItem('tt_settings') || '{}');
-    return { keyType: s.keyType || 'none', key: s.key || '' };
+    return { keyType: s.keyType || 'none', key: s.key || '', slippagePct: getSlippagePct(s.slippagePct) };
   } catch {
-    return { keyType: 'none', key: '' };
+    return { keyType: 'none', key: '', slippagePct: DEFAULT_SLIPPAGE_PCT };
   }
+}
+
+// Shared simulated-execution slippage for spot, futures and backtester
+// market fills (one setting, default 0.1%). Accepts an explicit raw value
+// for testing; otherwise reads tt_settings. Anything missing, non-numeric
+// or outside 0–5% falls back to the default — never a guessed value.
+export function getSlippagePct(raw) {
+  const v = raw !== undefined ? Number(raw) : (() => {
+    try { return Number(JSON.parse(localStorage.getItem('tt_settings') || '{}').slippagePct); } catch { return NaN; }
+  })();
+  return Number.isFinite(v) && v >= 0 && v <= MAX_SLIPPAGE_PCT ? v : DEFAULT_SLIPPAGE_PCT;
+}
+
+// Pure: execution price shifted by the FULL slippage tolerance, adverse to
+// the trader (worst-case, deterministic — no randomness, no hidden cost).
+// worse = +1: the buyer pays more (spot BUY, futures long open, close short).
+// worse = -1: the seller gets less (spot SELL, futures short open, close long).
+export function slipPrice(price, pct, worse) {
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const s = (Number.isFinite(pct) ? pct : DEFAULT_SLIPPAGE_PCT) / 100;
+  return worse > 0 ? price * (1 + s) : price * (1 - s);
 }
 
 export function saveSettings(s) {
