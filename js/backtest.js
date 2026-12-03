@@ -4,7 +4,7 @@
 // All prices come from the CoinGecko API (live). No mock data anywhere:
 // every number shown (return, win rate, drawdown) is computed from the
 // fetched price series. Assumptions are stated in the UI.
-import { cg, fmt, el, esc } from './api.js';
+import { cg, fmt, el, esc, getSlippagePct, slipPrice } from './api.js';
 
 const START_CAPITAL = 10000; // USD
 const FEE = 0.001;           // 0.1% per trade (buy and sell)
@@ -38,13 +38,18 @@ function sma(values, period) {
 }
 
 // Run the strategy over daily closes.
-// Returns { trades, equity, finalEquity, totalReturnPct, winRatePct, maxDrawdownPct }.
-export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct }) {
+// Returns { trades, equity, finalEquity, totalReturnPct, winRatePct, maxDrawdownPct, slippagePct }.
+// Slippage (default 0 = off; the UI passes the shared Settings value):
+// entries fill at close*(1+s), exits at close*(1-s) — worst case, adverse
+// to the trader — ON TOP of the 0.1% fee per trade. Stop-loss / take-profit
+// are measured from the executed (slipped) entry price, the actual position.
+export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct, slippagePct = 0 }) {
   const prices = closes.map(c => c.price);
   const fastSma = sma(prices, fast);
   const slowSma = sma(prices, slow);
   const sl = stopLossPct / 100;
   const tp = takeProfitPct / 100;
+  const slip = Number.isFinite(slippagePct) ? slippagePct : 0;
 
   let cash = START_CAPITAL;
   let shares = 0;
@@ -71,9 +76,10 @@ export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct }) 
         && prevF > prevS && f <= s) { exit = price; reason = 'Cross down'; }
 
       if (exit !== null) {
-        const proceeds = shares * exit * (1 - FEE);
+        const execExit = slipPrice(exit, slip, -1);
+        const proceeds = shares * execExit * (1 - FEE);
         trades.push({
-          buyDate, buyPrice, sellDate: closes[i].ts, sellPrice: exit,
+          buyDate, buyPrice, sellDate: closes[i].ts, sellPrice: execExit,
           returnPct: (proceeds / buyCost - 1) * 100, reason,
         });
         cash = proceeds;
@@ -84,10 +90,12 @@ export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct }) 
         // First bar where both SMAs exist: no previous state to cross
         // from, so an already-positive spread counts as the entry signal.
         || (prevS === null && f > s))) {
-      // Flat: buy on a cross up, full position.
+      // Flat: buy on a cross up, full position. The entry fills with
+      // simulated slippage, so fewer shares for the same cash.
+      const execBuy = slipPrice(price, slip, +1);
       buyCost = cash;
-      shares = (cash * (1 - FEE)) / price;
-      buyPrice = price;
+      shares = (cash * (1 - FEE)) / execBuy;
+      buyPrice = execBuy;
       buyDate = closes[i].ts;
       cash = 0;
     }
@@ -99,9 +107,10 @@ export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct }) 
   // and the trade list stay consistent with each other.
   if (shares > 0) {
     const last = closes[closes.length - 1];
-    const proceeds = shares * last.price * (1 - FEE);
+    const execExit = slipPrice(last.price, slip, -1);
+    const proceeds = shares * execExit * (1 - FEE);
     trades.push({
-      buyDate, buyPrice, sellDate: last.ts, sellPrice: last.price,
+      buyDate, buyPrice, sellDate: last.ts, sellPrice: execExit,
       returnPct: (proceeds / buyCost - 1) * 100, reason: 'End of period',
     });
     cash = proceeds;
@@ -125,6 +134,7 @@ export function runStrategy(closes, { fast, slow, stopLossPct, takeProfitPct }) 
     totalReturnPct: (finalEquity / START_CAPITAL - 1) * 100,
     winRatePct: trades.length ? (wins / trades.length) * 100 : null,
     maxDrawdownPct: maxDd,
+    slippagePct: slip,
   };
 }
 
@@ -265,12 +275,13 @@ export function renderBacktest(panel) {
 
       <div class="card">
         <h3 style="margin-top:0">Strategy &amp; assumptions</h3>
-        <p class="small muted" style="margin-bottom:0">
+        <p class="small muted" id="bt-assump" style="margin-bottom:0">
           Strategy: moving-average crossover — buy when the fast SMA crosses above the
           slow SMA; sell when the fast SMA crosses below the slow SMA, or when the daily
           close hits stop-loss / take-profit measured from the buy price.
           Starting capital $10,000. One full position per signal, no leverage.
-          Fee 0.1% per trade (charged on both buy and sell).
+          Fee 0.1% per trade (charged on both buy and sell) plus simulated slippage
+          from Settings (default 0.1%): entries fill above the close, exits below it.
           Trades execute at the daily close price. Prices are daily closes derived
           from CoinGecko market-chart data. Past performance does not predict future
           results — this is a research tool, not investment advice.
@@ -332,7 +343,7 @@ export function renderBacktest(panel) {
           `not enough to compute a ${slow}-day SMA. Try a shorter range or another coin.`, 'error');
         return;
       }
-      const result = runStrategy(closes, { fast, slow, stopLossPct: sl, takeProfitPct: tp });
+      const result = runStrategy(closes, { fast, slow, stopLossPct: sl, takeProfitPct: tp, slippagePct: getSlippagePct() });
       lastResult = result;
       lastEquity = result.equity;
       hasRun = true;
@@ -365,7 +376,8 @@ export function renderBacktest(panel) {
       resultsEl.hidden = false;
       setStatus(`Backtest on <b>${esc(coinId)}</b>: ${closes.length} daily closes, ` +
         `${fmt.date(closes[0].ts)} – ${fmt.date(closes[closes.length - 1].ts)}. ` +
-        `Strategy: SMA ${fast}/${slow}, stop-loss ${sl}%, take-profit ${tp}%.`, '');
+        `Strategy: SMA ${fast}/${slow}, stop-loss ${sl}%, take-profit ${tp}%. ` +
+        `Costs: incl. ${result.slippagePct}% simulated slippage + 0.1% fee per trade.`, '');
       drawChart(chartEl, result.equity);
     } catch (e) {
       const hint = days === 180
