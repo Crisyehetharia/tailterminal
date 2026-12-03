@@ -20,6 +20,28 @@ body {
   font-size: 15px;
   line-height: 1.5;
 }
+
+/* CoinGecko wallpaper: one faint, fixed, full-colour symbol centred behind
+   the content. The SVG is the classic gecko-in-a-coin symbol from the
+   open-source cryptocons icon set (img/coingecko-symbol.svg) — NOT the 2025
+   CoinGecko logo (the official brand kit could not be downloaded directly).
+   Unmodified: no recolour, no squash/skew/rotate. It is a watermark, not a
+   legible logo placement: opacity 0.05 keeps text readable and the page
+   usable, it never intercepts clicks (pointer-events: none), it is fixed so
+   it cannot shift the layout, and it sits below the modal (50), wallet menu
+   (60), snow (30) and Christmas decor (20). The sharp, legible CoinGecko
+   attribution ("Powered by CoinGecko API" + link) lives in each tab's
+   footer, as the API terms require. */
+body::before {
+  content: "";
+  position: fixed; inset: 0; z-index: 0;
+  background: url(../img/coingecko-symbol.svg) center / 480px no-repeat;
+  opacity: .05;
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  body::before { background-size: 320px; }
+}
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 14px 20px; border-bottom: 1px solid var(--border);
