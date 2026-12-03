@@ -25,7 +25,7 @@ export const NUMBER_FORMAT_KEYS = Object.keys(NUMBER_FORMATS);
 export const DATE_FORMAT_KEYS = ['mdy', 'dmy', 'ymd']; // MM/DD/YYYY, DD/MM/YYYY, YYYY-MM-DD
 export const TIME_FORMAT_KEYS = ['12h', '24h'];
 export const TIMEZONES = ['Asia/Jakarta', 'Asia/Singapore', 'UTC', 'America/New_York', 'America/Los_Angeles', 'Europe/London'];
-export const CURRENCY_KEYS = ['USD', 'IDR'];
+export const CURRENCY_KEYS = ['USD', 'IDR', 'EUR'];
 export const FONT_KEYS = ['system', 'mono'];
 export const WEEK_BEGIN_KEYS = ['monday', 'sunday'];
 
@@ -78,12 +78,15 @@ export function saveSettings(s) {
   CACHE.clear();
 }
 
-// ---- USDT -> IDR rate (display currency only) ----
-// Cached in localStorage as { rate, at }; refreshed at most once an hour.
-// fmt is synchronous, so it only ever reads this cache — when no rate is
-// cached, amounts fall back to USD and the Settings drawer says so.
+// ---- USDT -> IDR / EUR rates (display currency only) ----
+// Each cached in localStorage as { rate, at }; refreshed at most once an
+// hour. fmt is synchronous, so it only ever reads this cache — when no
+// rate is cached, amounts fall back to USD and the Settings drawer says
+// so. Both rates come from ONE /simple/price call (vs_currencies=idr,eur)
+// so a refresh never costs two queued requests.
 const IDR_RATE_KEY = 'tt_idr_rate';
-const IDR_RATE_TTL_MS = 3600e3;
+const EUR_RATE_KEY = 'tt_eur_rate';
+const FX_RATE_TTL_MS = 3600e3;
 
 export function getIdrRateInfo() {
   try {
@@ -93,27 +96,61 @@ export function getIdrRateInfo() {
   return null;
 }
 
-export async function refreshIdrRate() {
-  const cached = getIdrRateInfo();
-  if (cached && Date.now() - cached.at < IDR_RATE_TTL_MS) return cached;
+export function getEurRateInfo() {
   try {
-    const data = await cg('/simple/price', { ids: 'tether', vs_currencies: 'idr' }, { ttl: IDR_RATE_TTL_MS });
-    const rate = Number(data?.tether?.idr);
-    if (Number.isFinite(rate) && rate > 0) {
-      const info = { rate, at: Date.now() };
-      try { localStorage.setItem(IDR_RATE_KEY, JSON.stringify(info)); } catch { /* ignore */ }
-      return info;
-    }
-  } catch { /* keep the old cache (or null) — the UI falls back to USD */ }
-  return cached;
+    const v = JSON.parse(localStorage.getItem(EUR_RATE_KEY) || 'null');
+    if (v && Number.isFinite(v.rate) && v.rate > 0 && Number.isFinite(v.at)) return v;
+  } catch { /* fall through */ }
+  return null;
 }
 
-// Display currency: USD always works; IDR only when a cached rate exists.
+// One fetch for both rates; writes whichever rates came back, each with
+// a fresh timestamp. Returns { idr, eur } (either may be missing).
+async function refreshFxRates() {
+  const out = {};
+  try {
+    const data = await cg('/simple/price', { ids: 'tether', vs_currencies: 'idr,eur' }, { ttl: FX_RATE_TTL_MS });
+    const now = Date.now();
+    const idr = Number(data?.tether?.idr);
+    if (Number.isFinite(idr) && idr > 0) {
+      const info = { rate: idr, at: now };
+      try { localStorage.setItem(IDR_RATE_KEY, JSON.stringify(info)); } catch { /* ignore */ }
+      out.idr = info;
+    }
+    const eur = Number(data?.tether?.eur);
+    if (Number.isFinite(eur) && eur > 0) {
+      const info = { rate: eur, at: now };
+      try { localStorage.setItem(EUR_RATE_KEY, JSON.stringify(info)); } catch { /* ignore */ }
+      out.eur = info;
+    }
+  } catch { /* keep the old cache (or null) — the UI falls back to USD */ }
+  return out;
+}
+
+export async function refreshIdrRate() {
+  const cached = getIdrRateInfo();
+  if (cached && Date.now() - cached.at < FX_RATE_TTL_MS) return cached;
+  const out = await refreshFxRates();
+  return out.idr || cached;
+}
+
+export async function refreshEurRate() {
+  const cached = getEurRateInfo();
+  if (cached && Date.now() - cached.at < FX_RATE_TTL_MS) return cached;
+  const out = await refreshFxRates();
+  return out.eur || cached;
+}
+
+// Display currency: USD always works; IDR/EUR only when a cached rate exists.
 function getCurrency() {
   const s = getSettings();
   if (s.currency === 'IDR') {
     const info = getIdrRateInfo();
     if (info) return { code: 'IDR', rate: info.rate };
+  }
+  if (s.currency === 'EUR') {
+    const info = getEurRateInfo();
+    if (info) return { code: 'EUR', rate: info.rate };
   }
   return { code: 'USD', rate: 1 };
 }
@@ -186,10 +223,12 @@ export async function cg(path, params = {}, opts = {}) {
 
 // ---- formatting helpers ----
 // Number grouping / decimal separator follow the Number format setting;
-// money follows the Currency setting (USD $, or IDR Rp at the cached
-// USDT->IDR rate — USD fallback when no rate is cached). All of these read
-// the settings live on every call, so a changed setting takes effect on
-// the next render (the app reloads on Save when a display setting changed).
+// money follows the Currency setting (USD $, IDR Rp at the cached
+// USDT->IDR rate, EUR € at the cached USDT->EUR rate — USD fallback when
+// no rate is cached). All of these read the settings live on every call,
+// so a changed setting takes effect on the next render (the app reloads
+// on Save when a display setting changed).
+const CURRENCY_SYMBOLS = { USD: '$', IDR: 'Rp', EUR: '€' };
 function fmtParts(n, digits) {
   const f = NUMBER_FORMATS[getSettings().numberFormat] || NUMBER_FORMATS.us;
   const fixed = Math.abs(n).toFixed(digits);
@@ -223,7 +262,7 @@ export const fmt = {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
     const cur = getCurrency();
     const v = n * cur.rate;
-    const sym = cur.code === 'IDR' ? 'Rp' : '$';
+    const sym = CURRENCY_SYMBOLS[cur.code] || '$';
     if (Math.abs(v) >= 1e9) return sym + grouped(v / 1e9, 2) + 'B';
     if (Math.abs(v) >= 1e6) return sym + grouped(v / 1e6, 2) + 'M';
     if (Math.abs(v) >= 1e3) return sym + grouped(v / 1e3, 2) + 'K';
@@ -247,7 +286,7 @@ export const fmt = {
     if (n === null || n === undefined || Number.isNaN(n)) return '—';
     const cur = getCurrency();
     const v = n * cur.rate;
-    const sym = cur.code === 'IDR' ? 'Rp' : '$';
+    const sym = CURRENCY_SYMBOLS[cur.code] || '$';
     if (v === 0) return sym + '0';
     // Precision tiers follow the CONVERTED value, so an IDR price never
     // shows 8 decimals of rupiah for a sub-cent token.
