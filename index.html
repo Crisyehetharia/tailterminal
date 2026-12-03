@@ -136,27 +136,105 @@
   <span>Paper trading only by default. Real swaps require your own wallet confirmation.</span>
 </footer>
 
-<div id="settings-modal" class="modal hidden">
-  <div class="modal-card">
+<div id="settings-overlay" class="drawer-overlay hidden" aria-hidden="true"></div>
+<aside id="settings-drawer" class="drawer hidden" role="dialog" aria-label="Settings">
+  <div class="drawer-head">
     <h2>Settings</h2>
-    <label>CoinGecko API key (optional)</label>
+    <button id="settings-close" class="drawer-close" type="button" aria-label="Close settings">×</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-section">CoinGecko API</div>
+    <label for="key-type">API key type</label>
     <select id="key-type">
       <option value="none">None — keyless Demo API (~5 req/min, cached)</option>
       <option value="demo">Demo API key (10,000 calls/mo, 100 req/min)</option>
       <option value="pro">Pro / Analyst API key (500 req/min, Analyst+ endpoints)</option>
     </select>
+    <label for="key-input">CoinGecko API key (optional)</label>
     <input id="key-input" type="password" placeholder="Paste your CoinGecko API key" autocomplete="off">
     <p class="hint">Your key is stored only in this browser (localStorage). It is never sent to any server of ours and never committed to the repo. Leave empty to use the keyless Demo API.</p>
-    <label for="slippage-input">Paper slippage (%)</label>
-    <input id="slippage-input" type="number" min="0" max="5" step="0.1" value="0.1" inputmode="decimal">
-    <p class="hint">Simulated execution slippage for spot, futures and backtester market fills. Market orders fill at the live price shifted by this much, against you (worst case). The slippage cost is always shown on the trade — never hidden. Limit orders and Jupiter quotes are not affected (Jupiter has its own slippage setting).</p>
-    <div class="modal-actions">
-      <button id="key-save" class="btn btn-primary">Save</button>
-      <button id="key-clear" class="btn btn-ghost">Clear key</button>
-      <button id="settings-close" class="btn btn-ghost">Close</button>
+
+    <div class="drawer-section">Paper trading</div>
+    <div class="drawer-row">
+      <label for="slippage-input">Paper slippage (%)</label>
+      <input id="slippage-input" type="number" min="0" max="5" step="0.1" value="0.1" inputmode="decimal">
     </div>
+    <p class="hint">Simulated execution slippage for spot, futures and backtester market fills. Market orders fill at the live price shifted by this much, against you (worst case). The slippage cost is always shown on the trade — never hidden. Limit orders and Jupiter quotes are not affected (Jupiter has its own slippage setting).</p>
+
+    <div class="drawer-section">Display</div>
+    <div class="drawer-row">
+      <span id="hide-balances-label">Hide Balances</span>
+      <label class="switch" for="hide-balances-input">
+        <input id="hide-balances-input" type="checkbox" aria-labelledby="hide-balances-label">
+        <span class="slider" aria-hidden="true"></span>
+      </label>
+    </div>
+    <p class="hint">Masks cash and balance figures as ••• (header wallet, Futures wallet, spot cash, Risk Profile totals). Prices and trade amounts are not masked.</p>
+    <div class="drawer-row">
+      <label for="font-input">Font</label>
+      <select id="font-input">
+        <option value="system">System</option>
+        <option value="mono">Monospace</option>
+      </select>
+    </div>
+
+    <div class="drawer-section">Localization</div>
+    <div class="drawer-row">
+      <label for="currency-input">Currency</label>
+      <select id="currency-input">
+        <option value="USD">USD — US Dollar ($)</option>
+        <option value="IDR">IDR — Indonesian Rupiah (Rp)</option>
+      </select>
+    </div>
+    <p class="hint" id="idr-rate-note"></p>
+    <div class="drawer-row">
+      <label for="number-format-input">Number format</label>
+      <select id="number-format-input">
+        <option value="us">1,234,567.89</option>
+        <option value="eu">1.234.567,89</option>
+        <option value="fr">1 234 567,89</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="date-format-input">Date format</label>
+      <select id="date-format-input">
+        <option value="mdy">MM/DD/YYYY</option>
+        <option value="dmy">DD/MM/YYYY</option>
+        <option value="ymd">YYYY-MM-DD</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="time-format-input">Time format</label>
+      <select id="time-format-input">
+        <option value="12h">12 Hour</option>
+        <option value="24h">24 Hour</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="timezone-input">Timezone</label>
+      <select id="timezone-input">
+        <option value="Asia/Jakarta">Asia/Jakarta (WIB)</option>
+        <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+        <option value="UTC">UTC</option>
+        <option value="America/New_York">America/New_York (ET)</option>
+        <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+        <option value="Europe/London">Europe/London (GMT)</option>
+      </select>
+    </div>
+    <div class="drawer-row">
+      <label for="week-begins-input">Week begins on</label>
+      <select id="week-begins-input">
+        <option value="monday">Monday</option>
+        <option value="sunday">Sunday</option>
+      </select>
+    </div>
+    <p class="hint">First day of the week in the calendar on the Terminal tab.</p>
   </div>
-</div>
+  <div class="drawer-foot">
+    <button id="key-save" class="btn btn-primary">Save</button>
+    <button id="key-clear" class="btn btn-ghost">Clear key</button>
+  </div>
+</aside>
 
 <!-- QR library (vendored, local only — no CDN at runtime) -->
 <script src="js/qrcode.js"></script>
