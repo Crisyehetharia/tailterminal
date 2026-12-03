@@ -174,7 +174,7 @@ main { max-width: 1440px; }
 .kv .k { color: var(--muted); }
 .kv .v { font-variant-numeric: tabular-nums; text-align: right; }
 
-/* ---- Christmas & New Year theme (opt-in; default dark-orange theme unchanged) ---- */
+/* ---- Christmas & New Year theme (the only theme) ---- */
 html.xmas {
   --bg: #07130c;
   --panel: #0c1f14;
@@ -204,8 +204,6 @@ html.xmas .xmas-badge { display: inline-block; }
   pointer-events: none; z-index: 30;
 }
 html.xmas #snow-canvas { display: block; }
-#xmas-btn svg { vertical-align: -2px; margin-right: 4px; }
-html.xmas #xmas-btn { border-color: var(--accent2); color: var(--accent2); }
 
 /* Christmas decorations: fixed corners, only visible in the xmas theme. */
 #xmas-decor { display: none; }
@@ -260,3 +258,7 @@ html.xmas #xmas-decor { display: block; }
 .receive-title { font-weight: 700; margin-bottom: 8px; }
 .receive-qr { background: #fff; border-radius: 10px; padding: 10px; width: max-content; margin: 0 auto 8px; }
 .receive-qr svg { display: block; width: 160px; height: auto; }
+
+/* Header Deposit / Withdraw dropdown (shares .wallet-menu with the wallet menu). */
+.depwd-menu .form-row { gap: 8px; }
+.depwd-menu .form-row > div { min-width: 0; }
