@@ -5,18 +5,91 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>TailTerminal — Long-tail Solana Trading Terminal</title>
 <link rel="stylesheet" href="css/style.css">
+<script>try{if(localStorage.getItem('tt-theme')==='xmas'){document.documentElement.classList.add('xmas');}}catch(e){}</script>
 </head>
 <body>
 <header class="topbar">
   <div class="brand">
     <span class="logo"><span class="logo-mark">◤</span> TailTerminal</span>
     <span class="tagline">Long-tail Solana trading terminal</span>
+    <span id="xmas-badge" class="xmas-badge">Merry Christmas · Happy New Year 2027</span>
   </div>
   <div class="top-actions">
     <span id="api-status" class="api-status" title="CoinGecko API mode">API: keyless</span>
+    <button id="xmas-btn" class="btn btn-ghost" aria-pressed="false" title="Switch to the Christmas &amp; New Year theme"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M4 6l16 12M20 6L4 18"/></svg>Tema Natal</button>
     <button id="settings-btn" class="btn btn-ghost">⚙ Settings</button>
   </div>
 </header>
+<div id="xmas-garland" aria-hidden="true"></div>
+<div id="xmas-decor" aria-hidden="true">
+  <div class="xmas-tree-wrap">
+    <svg viewBox="0 0 120 150" role="img" aria-label="Christmas tree">
+      <polygon points="60,4 63,11 70,11 64.5,15.5 66.5,22 60,18 53.5,22 55.5,15.5 50,11 57,11" fill="#f2c14e"/>
+      <polygon points="60,18 40,56 80,56" fill="#1e7a46"/>
+      <polygon points="60,40 32,82 88,82" fill="#17703d"/>
+      <polygon points="60,62 24,108 96,108" fill="#146636"/>
+      <rect x="53" y="108" width="14" height="18" rx="2" fill="#7a4a21"/>
+      <g>
+        <circle class="xmas-light" cx="50" cy="48" r="3" fill="#f2c14e" style="animation-delay:0s"/>
+        <circle class="xmas-light" cx="70" cy="48" r="3" fill="#e5484d" style="animation-delay:.4s"/>
+        <circle class="xmas-light" cx="44" cy="70" r="3" fill="#7dd3fc" style="animation-delay:.8s"/>
+        <circle class="xmas-light" cx="60" cy="70" r="3" fill="#f2c14e" style="animation-delay:.2s"/>
+        <circle class="xmas-light" cx="76" cy="70" r="3" fill="#ffffff" style="animation-delay:.6s"/>
+        <circle class="xmas-light" cx="38" cy="94" r="3" fill="#e5484d" style="animation-delay:1s"/>
+        <circle class="xmas-light" cx="54" cy="94" r="3" fill="#7dd3fc" style="animation-delay:.3s"/>
+        <circle class="xmas-light" cx="70" cy="94" r="3" fill="#f2c14e" style="animation-delay:.7s"/>
+        <circle class="xmas-light" cx="84" cy="94" r="3" fill="#ffffff" style="animation-delay:.1s"/>
+      </g>
+      <circle cx="58" cy="58" r="3.5" fill="#c0392b"/>
+      <circle cx="48" cy="84" r="3.5" fill="#f2c14e"/>
+      <circle cx="72" cy="84" r="3.5" fill="#c0392b"/>
+    </svg>
+    <svg class="xmas-bells" viewBox="0 0 80 64" role="img" aria-label="Golden bells">
+      <path d="M40 14 L22 4 Q14 10 24 16 L40 14 Z" fill="#c0392b"/>
+      <path d="M40 14 L58 4 Q66 10 56 16 L40 14 Z" fill="#c0392b"/>
+      <circle cx="40" cy="14" r="4" fill="#a93226"/>
+      <path d="M40 18 L34 34 M40 18 L46 34" stroke="#a93226" stroke-width="2" fill="none"/>
+      <path d="M8 44 Q8 26 20 26 Q32 26 32 44 L36 50 L4 50 Z" fill="#f2c14e"/>
+      <circle cx="20" cy="54" r="3.5" fill="#d4a017"/>
+      <path d="M8 44 L32 44" stroke="#d4a017" stroke-width="1.5"/>
+      <path d="M48 44 Q48 26 60 26 Q72 26 72 44 L76 50 L44 50 Z" fill="#f2c14e"/>
+      <circle cx="60" cy="54" r="3.5" fill="#d4a017"/>
+      <path d="M48 44 L72 44" stroke="#d4a017" stroke-width="1.5"/>
+    </svg>
+  </div>
+  <div class="xmas-trumpet-wrap">
+    <svg viewBox="0 0 150 90" role="img" aria-label="Golden New Year trumpet">
+      <g>
+        <rect x="118" y="6" width="6" height="3" fill="#e5484d" transform="rotate(20 121 7)"/>
+        <rect x="132" y="16" width="6" height="3" fill="#34c759" transform="rotate(-15 135 17)"/>
+        <circle cx="142" cy="8" r="2.5" fill="#f2c14e"/>
+        <rect x="104" y="2" width="5" height="3" fill="#7dd3fc" transform="rotate(30 106 3)"/>
+      </g>
+      <g fill="#f2c14e">
+        <ellipse cx="124" cy="30" rx="4.5" ry="3.5"/>
+        <rect x="127" y="12" width="2" height="19"/>
+        <ellipse cx="140" cy="38" rx="4.5" ry="3.5"/>
+        <rect x="143" y="20" width="2" height="19"/>
+      </g>
+      <g>
+        <rect x="4" y="46" width="10" height="5" fill="#d4a017"/>
+        <rect x="14" y="44" width="72" height="9" fill="#f2c14e"/>
+        <rect x="14" y="44" width="72" height="3" fill="#ffe08a"/>
+        <rect x="36" y="32" width="9" height="16" rx="2" fill="#d4a017"/>
+        <rect x="50" y="32" width="9" height="16" rx="2" fill="#d4a017"/>
+        <rect x="64" y="32" width="9" height="16" rx="2" fill="#d4a017"/>
+        <rect x="34" y="28" width="13" height="5" rx="2" fill="#f2c14e"/>
+        <rect x="48" y="28" width="13" height="5" rx="2" fill="#f2c14e"/>
+        <rect x="62" y="28" width="13" height="5" rx="2" fill="#f2c14e"/>
+        <polygon points="86,40 128,26 128,66 86,53" fill="#f2c14e"/>
+        <polygon points="86,40 128,26 128,34 86,44" fill="#ffe08a"/>
+        <ellipse cx="128" cy="46" rx="5" ry="20" fill="#d4a017"/>
+        <ellipse cx="128" cy="46" rx="2.5" ry="15" fill="#8a6d1a"/>
+        <path d="M30 53 v10 h40 v-6" fill="none" stroke="#d4a017" stroke-width="4"/>
+      </g>
+    </svg>
+  </div>
+</div>
 
 <nav class="tabs" id="tabs">
   <button data-tab="terminal" class="tab active">Terminal</button>
