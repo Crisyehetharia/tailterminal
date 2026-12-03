@@ -4,6 +4,7 @@ import { getSettings, saveSettings } from './api.js';
 import { initHeaderWallet } from './wallet.js'; // global header wallet button (all tabs)
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
+import { renderToken } from './token.js';
 import { renderSizing } from './sizing.js';
 import { renderBacktest } from './backtest.js';
 import { renderFutures } from './futures.js';
@@ -26,6 +27,7 @@ window.TT.goTab = (name) => showTab(name);
 const RENDERERS = {
   terminal: renderTerminal,
   markets: renderDiscovery,
+  token: renderToken,
   sizing: renderSizing,
   backtest: renderBacktest,
   futures: renderFutures,
@@ -38,13 +40,25 @@ const RENDERERS = {
 const done = {};
 
 function showTab(name) {
+  const panel = document.getElementById('tab-' + name);
+  const renderer = RENDERERS[name];
+  if (!panel || typeof renderer !== 'function') {
+    // Unknown tab: never blank the page. Stay on the current tab and say so.
+    const current = document.querySelector('.tab-panel.active');
+    if (current && !current.querySelector('.tab-nav-error')) {
+      const err = document.createElement('div');
+      err.className = 'error tab-nav-error';
+      err.textContent = 'This view is not available: ' + name;
+      current.prepend(err);
+    }
+    return;
+  }
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
-  const panel = document.getElementById('tab-' + name);
   if (!done[name]) {
     done[name] = true;
     try {
-      RENDERERS[name](panel);
+      renderer(panel);
     } catch (e) {
       panel.innerHTML = '<div class="error">Failed to load this tab: ' + e.message + '</div>';
     }
