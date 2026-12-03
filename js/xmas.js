@@ -107,5 +107,8 @@ document.addEventListener('visibilitychange', () => {
   });
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
-  if (saved === 'xmas') setXmas(true);
+  // Christmas is the default for December: apply it unless the user
+  // explicitly chose the orange theme ('default' saved). Always sync the
+  // button state (aria-pressed / active) on load, not just when turning on.
+  setXmas(saved !== 'default');
 })();
