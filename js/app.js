@@ -1,6 +1,6 @@
 // TailTerminal — app shell: tab router, shared selected-token state, settings.
 import './xmas.js'; // optional Christmas & New Year theme (self-initialising)
-import { getSettings, saveSettings } from './api.js';
+import { getSettings, saveSettings, getSlippagePct, MAX_SLIPPAGE_PCT } from './api.js';
 import { initHeaderWallet } from './wallet.js'; // global header wallet button (all tabs)
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
@@ -80,6 +80,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
 const modal = document.getElementById('settings-modal');
 const keyTypeEl = document.getElementById('key-type');
 const keyInputEl = document.getElementById('key-input');
+const slippageEl = document.getElementById('slippage-input');
 const apiStatusEl = document.getElementById('api-status');
 
 function refreshApiStatus() {
@@ -91,6 +92,7 @@ function openSettings() {
   const s = getSettings();
   keyTypeEl.value = s.keyType;
   keyInputEl.value = s.key || '';
+  slippageEl.value = String(s.slippagePct);
   modal.classList.remove('hidden');
 }
 
@@ -101,12 +103,18 @@ document.getElementById('key-save').addEventListener('click', () => {
   const keyType = keyTypeEl.value;
   const key = keyInputEl.value.trim();
   if (keyType !== 'none' && !key) { alert('Paste your API key, or choose "None — keyless".'); return; }
-  saveSettings({ keyType, key: keyType === 'none' ? '' : key });
+  const slippagePct = Number(slippageEl.value);
+  if (!Number.isFinite(slippagePct) || slippagePct < 0 || slippagePct > MAX_SLIPPAGE_PCT) {
+    alert('Paper slippage must be between 0 and ' + MAX_SLIPPAGE_PCT + '%.');
+    return;
+  }
+  saveSettings({ keyType, key: keyType === 'none' ? '' : key, slippagePct });
   refreshApiStatus();
   modal.classList.add('hidden');
 });
 document.getElementById('key-clear').addEventListener('click', () => {
-  saveSettings({ keyType: 'none', key: '' });
+  // Clear only the key — the slippage setting is preserved.
+  saveSettings({ keyType: 'none', key: '', slippagePct: getSlippagePct() });
   keyTypeEl.value = 'none';
   keyInputEl.value = '';
   refreshApiStatus();
