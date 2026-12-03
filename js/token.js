@@ -282,6 +282,7 @@ export function renderToken(panel) {
   panel.innerHTML = '';
 
   const root = el(`<div>
+    <button class="btn btn-ghost" id="tt-token-back" type="button">&larr; Back to Markets</button>
     <h1>Token</h1>
     <p class="lead">Live market data, price chart and risk signals for any CoinGecko coin or Solana token.</p>
     <div class="card">
@@ -296,6 +297,8 @@ export function renderToken(panel) {
     <p class="attrib">Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a></p>
   </div>`);
   panel.appendChild(root);
+
+  root.querySelector('#tt-token-back').addEventListener('click', () => window.TT.goTab('markets'));
 
   const input = root.querySelector('#tt-token-search');
   const loadBtn = root.querySelector('#tt-token-load');
