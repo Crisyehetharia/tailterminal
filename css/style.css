@@ -242,3 +242,17 @@ html.xmas #xmas-decor { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .xmas-light, .xmas-bells, .xmas-trumpet-wrap svg { animation: none; }
 }
+
+/* Global header wallet button + dropdown menu (all tabs). */
+.wallet-wrap { position: relative; }
+.wallet-menu {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 60;
+  min-width: 280px; max-width: min(92vw, 340px);
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.wallet-menu.hidden { display: none; }
+.wallet-menu p { margin: 0 0 8px; }
+.wallet-menu p:last-child { margin-bottom: 0; }
+.wallet-menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
