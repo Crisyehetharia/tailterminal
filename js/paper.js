@@ -1,7 +1,7 @@
 // TailTerminal — Paper Trading tab.
 // Virtual $10,000 portfolio. All prices are live from CoinGecko via cg();
 // no mock or fabricated prices are ever used. P&L is computed from live prices.
-import { cg, fmt, el, esc } from './api.js';
+import { cg, fmt, el, esc, getSlippagePct, slipPrice } from './api.js';
 
 const LS_KEY = 'tt_paper_v1';
 export const START_CASH = 10000;
@@ -82,6 +82,36 @@ export function notifyPaperChanged() {
   document.dispatchEvent(new CustomEvent('tt:paper-changed'));
 }
 
+// Pure: a market fill with simulated slippage (worst case = full tolerance,
+// adverse to the trader — the price is always shifted against you).
+// BUY with usd: spend exactly `usd`; execPrice = price*(1+s);
+//   qty = usd/execPrice; slippageUsd = usd - qty*price (value lost vs mark).
+// BUY with qty: pay qty*execPrice; slippageUsd = qty*(execPrice-price).
+// SELL (qty): receive qty*execPrice with execPrice = price*(1-s);
+//   slippageUsd = qty*price - proceeds.
+// Returns { execPrice, qty, total, slippageUsd } — total is the cash that
+// moves (BUY = cash spent, SELL = cash received) — or { error }.
+export function calcSpotFill({ side, price, usd, qty, slippagePct }) {
+  const s = Number.isFinite(slippagePct) ? slippagePct : getSlippagePct();
+  if (!Number.isFinite(price) || price <= 0) return { error: 'Invalid price.' };
+  if (side === 'BUY') {
+    const execPrice = slipPrice(price, s, +1);
+    if (usd !== undefined) {
+      if (!Number.isFinite(usd) || usd <= 0) return { error: 'Invalid amount.' };
+      const q = usd / execPrice;
+      return { execPrice, qty: q, total: usd, slippageUsd: usd - q * price };
+    }
+    if (!Number.isFinite(qty) || qty <= 0) return { error: 'Invalid amount.' };
+    return { execPrice, qty, total: qty * execPrice, slippageUsd: qty * (execPrice - price) };
+  }
+  if (side === 'SELL') {
+    if (!Number.isFinite(qty) || qty <= 0) return { error: 'Invalid amount.' };
+    const execPrice = slipPrice(price, s, -1);
+    return { execPrice, qty, total: qty * execPrice, slippageUsd: qty * price - qty * execPrice };
+  }
+  return { error: 'Unknown side: ' + side };
+}
+
 // Live price for a selected token, or for a position (parsed from its key).
 // coin: GET /simple/price?ids={id}&vs_currencies=usd
 // token: GET /onchain/simple/networks/solana/token_price/{address}
@@ -154,6 +184,7 @@ export function renderPaper(panel) {
         <label id="pp-amount-label" for="pp-amount">Amount (USD)</label>
         <input id="pp-amount" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 100">
         <p class="small muted" id="pp-equiv"></p>
+        <p class="small muted" id="pp-slip-note"></p>
         <div class="form-row" style="margin-top:12px">
           <button class="btn btn-primary" id="pp-buy" type="button">Buy</button>
           <button class="btn btn-danger" id="pp-sell" type="button">Sell</button>
@@ -258,11 +289,12 @@ export function renderPaper(panel) {
         + '<td class="num">' + fmt.num(t.qty, 6) + '</td>'
         + '<td class="num">' + fmt.price(t.price) + '</td>'
         + '<td class="num">' + fmt.usd(total) + '</td>'
+        + '<td class="num">' + (t.slippageUsd > 0 ? fmt.usd(t.slippageUsd) : '—') + '</td>'
         + '</tr>';
     }).join('');
     box.innerHTML = '<table><thead><tr>'
       + '<th>Time</th><th>Side</th><th>Symbol</th>'
-      + '<th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th>'
+      + '<th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th><th class="num">Slippage</th>'
       + '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
@@ -280,6 +312,8 @@ export function renderPaper(panel) {
     const blocked = priceLoading || livePrice === null;
     $('pp-buy').disabled = blocked;
     $('pp-sell').disabled = blocked;
+    $('pp-slip-note').textContent = 'Market fills include ' + getSlippagePct()
+      + '% simulated slippage (buys execute above the live price, sells below it). Change it in Settings.';
     if (priceError && !priceLoading) {
       $('pp-msg').textContent = 'Live price could not be loaded: ' + priceError
         + ' Buy and Sell are disabled until the price loads. Try Refresh price.';
@@ -365,22 +399,27 @@ export function renderPaper(panel) {
       setMsg('Enter an amount greater than 0.', true);
       return;
     }
-    const qty = mode === 'usd' ? raw / livePrice : raw;
-    const cost = qty * livePrice;
+    // Market fill with simulated slippage: USD buys spend exactly `raw`
+    // (fewer units for the money); unit buys/sells move `raw` units.
+    const fill = side === 'BUY' && mode === 'usd'
+      ? calcSpotFill({ side, price: livePrice, usd: raw, slippagePct: getSlippagePct() })
+      : calcSpotFill({ side, price: livePrice, qty: mode === 'usd' ? raw / livePrice : raw, slippagePct: getSlippagePct() });
+    if (fill.error) { setMsg(fill.error, true); return; }
+    const { execPrice, qty } = fill;
     const key = posKey(selected);
     const pos = state.positions.find(p => p.key === key);
 
     if (side === 'BUY') {
-      if (cost > state.cash + 1e-9) {
-        setMsg('Insufficient cash: this trade costs ' + fmt.usd(cost) + ' but you have ' + fmt.usd(state.cash) + '.', true);
+      if (fill.total > state.cash + 1e-9) {
+        setMsg('Insufficient cash: this trade costs ' + fmt.usd(fill.total) + ' but you have ' + fmt.usd(state.cash) + '.', true);
         return;
       }
-      state.cash -= cost;
+      state.cash -= fill.total;
       if (pos) {
-        pos.avgPrice = (pos.qty * pos.avgPrice + qty * livePrice) / (pos.qty + qty);
+        pos.avgPrice = (pos.qty * pos.avgPrice + qty * execPrice) / (pos.qty + qty);
         pos.qty += qty;
       } else {
-        state.positions.push({ key, symbol: selected.symbol, qty, avgPrice: livePrice });
+        state.positions.push({ key, symbol: selected.symbol, qty, avgPrice: execPrice });
       }
     } else {
       const held = pos ? pos.qty : 0;
@@ -388,19 +427,19 @@ export function renderPaper(panel) {
         setMsg('You only hold ' + fmt.num(held, 6) + ' ' + selected.symbol + ' — cannot sell ' + fmt.num(qty, 6) + '.', true);
         return;
       }
-      state.cash += cost;
+      state.cash += fill.total;
       pos.qty -= qty;
       if (pos.qty <= 1e-9) state.positions.splice(state.positions.indexOf(pos), 1);
     }
 
-    state.trades.unshift({ ts: Date.now(), side, symbol: selected.symbol, qty, price: livePrice });
+    state.trades.unshift({ ts: Date.now(), side, symbol: selected.symbol, qty, price: execPrice, slippageUsd: fill.slippageUsd });
     save();
     notifyPaperChanged();
     priceCache.set(key, { price: livePrice });
     $('pp-amount').value = '';
     setMsg(side === 'BUY'
-      ? 'Bought ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' for ' + fmt.usd(cost) + ' at ' + fmt.price(livePrice) + '.'
-      : 'Sold ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' for ' + fmt.usd(cost) + ' at ' + fmt.price(livePrice) + '.', false);
+      ? 'Bought ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' for ' + fmt.usd(fill.total) + ' at ' + fmt.price(execPrice) + ' (simulated slippage ' + fmt.usd(fill.slippageUsd) + ').'
+      : 'Sold ' + fmt.num(qty, 6) + ' ' + selected.symbol + ' for ' + fmt.usd(fill.total) + ' at ' + fmt.price(execPrice) + ' (simulated slippage ' + fmt.usd(fill.slippageUsd) + ').', false);
     renderAll();
   }
 
