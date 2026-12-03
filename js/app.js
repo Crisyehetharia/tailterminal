@@ -1,6 +1,6 @@
 // TailTerminal — app shell: tab router, shared selected-token state, settings.
 import './xmas.js'; // optional Christmas & New Year theme (self-initialising)
-import { getSettings, saveSettings, getSlippagePct, MAX_SLIPPAGE_PCT, refreshIdrRate, getIdrRateInfo, DISPLAY_SETTING_KEYS } from './api.js';
+import { getSettings, saveSettings, getSlippagePct, MAX_SLIPPAGE_PCT, refreshIdrRate, getIdrRateInfo, refreshEurRate, getEurRateInfo, DISPLAY_SETTING_KEYS } from './api.js';
 import { initHeaderWallet } from './wallet.js'; // global header wallet button (all tabs)
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
@@ -103,26 +103,43 @@ function applyFontSetting() {
   document.documentElement.classList.toggle('font-mono', getSettings().font === 'mono');
 }
 
-// Honest IDR note under the Currency row: the cached rate + its age, or
+// Honest rate note under the Currency row: the cached rate + its age, or
 // the USD fallback when no rate has ever been fetched successfully.
-function updateIdrNote() {
+// (Element id stays `idr-rate-note` — it now covers the EUR rate too.)
+function updateRateNote() {
   if (!idrNoteEl) return;
-  if (currencyEl.value !== 'IDR') { idrNoteEl.textContent = ''; return; }
-  const info = getIdrRateInfo();
-  if (info) {
-    const mins = Math.max(0, Math.round((Date.now() - info.at) / 60000));
-    idrNoteEl.textContent = 'IDR rate: 1 USDT ≈ Rp' + info.rate.toLocaleString('en-US')
-      + (mins < 1 ? ' (just now)' : mins < 60 ? ' (updated ' + mins + ' min ago)' : ' (updated ' + Math.round(mins / 60) + ' h ago)')
-      + '. Amounts are converted for display only.';
-  } else {
-    idrNoteEl.textContent = 'IDR rate unavailable — amounts are shown in USD until the rate loads.';
+  const cur = currencyEl.value;
+  if (cur === 'IDR') {
+    const info = getIdrRateInfo();
+    if (info) {
+      const mins = Math.max(0, Math.round((Date.now() - info.at) / 60000));
+      idrNoteEl.textContent = 'IDR rate: 1 USDT ≈ Rp' + info.rate.toLocaleString('en-US')
+        + (mins < 1 ? ' (just now)' : mins < 60 ? ' (updated ' + mins + ' min ago)' : ' (updated ' + Math.round(mins / 60) + ' h ago)')
+        + '. Amounts are converted for display only.';
+    } else {
+      idrNoteEl.textContent = 'IDR rate unavailable — amounts are shown in USD until the rate loads.';
+    }
+    return;
   }
+  if (cur === 'EUR') {
+    const info = getEurRateInfo();
+    if (info) {
+      const mins = Math.max(0, Math.round((Date.now() - info.at) / 60000));
+      idrNoteEl.textContent = 'EUR rate: 1 USDT ≈ €' + info.rate.toLocaleString('en-US')
+        + (mins < 1 ? ' (just now)' : mins < 60 ? ' (updated ' + mins + ' min ago)' : ' (updated ' + Math.round(mins / 60) + ' h ago)')
+        + '. Amounts are converted for display only.';
+    } else {
+      idrNoteEl.textContent = 'EUR rate unavailable — amounts are shown in USD until the rate loads.';
+    }
+    return;
+  }
+  idrNoteEl.textContent = '';
 }
 
-async function maybeRefreshIdrRate() {
-  if (getSettings().currency !== 'IDR') return;
-  await refreshIdrRate();
-  updateIdrNote();
+async function maybeRefreshFxRate() {
+  const cur = getSettings().currency;
+  if (cur === 'IDR') { await refreshIdrRate(); updateRateNote(); return; }
+  if (cur === 'EUR') { await refreshEurRate(); updateRateNote(); return; }
 }
 
 function closeSettings() {
@@ -143,11 +160,11 @@ function openSettings() {
   timeFormatEl.value = s.timeFormat;
   timezoneEl.value = s.timezone;
   weekBeginsEl.value = s.weekBeginsOn;
-  updateIdrNote();
+  updateRateNote();
   drawer.classList.remove('hidden');
   overlay.classList.remove('hidden');
-  // Refresh the IDR rate in the background while the drawer is open.
-  maybeRefreshIdrRate();
+  // Refresh the FX rate in the background while the drawer is open.
+  maybeRefreshFxRate();
 }
 
 document.getElementById('settings-btn').addEventListener('click', openSettings);
@@ -201,7 +218,7 @@ document.getElementById('key-clear').addEventListener('click', () => {
 
 refreshApiStatus();
 applyFontSetting();
-maybeRefreshIdrRate();
+maybeRefreshFxRate();
 initHeaderWallet(); // global wallet button in the header (all tabs)
 // Deep-link: index.html#futures (or any tab name) opens that tab directly.
 const initialTab = (typeof location !== 'undefined' ? location.hash || '' : '').slice(1);
