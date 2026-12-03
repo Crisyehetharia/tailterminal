@@ -13,6 +13,7 @@ import {
   notifyPaperChanged, START_CASH, calcSpotFill,
 } from './paper.js';
 import { renderToken } from './token.js';
+import { renderCalendar } from './calendar.js';
 
 const ORDERS_KEY = 'tt_orders_v1';
 
@@ -74,6 +75,8 @@ export function renderTerminal(panel) {
         <input id="tt-market-search" type="text" placeholder="Filter by symbol or name…" autocomplete="off">
         <div id="tt-market-list"><p class="muted">Loading markets…</p></div>
         <p class="attrib">Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a>.</p>
+        <h3>Calendar</h3>
+        <div id="tt-calendar"></div>
       </aside>
 
       <section class="center-col" id="tt-center"></section>
@@ -134,6 +137,7 @@ export function renderTerminal(panel) {
   const $ = (id) => root.querySelector('#' + id);
   const centerEl = $('tt-center');
   renderToken(centerEl); // center column reuses the Token module (chart + detail + risk)
+  renderCalendar($('tt-calendar')); // month calendar (hackathon dates marked)
 
   // ---------- markets rail ----------
   let markets = [];
@@ -237,7 +241,7 @@ export function renderTerminal(panel) {
       : livePrice !== null ? fmt.price(livePrice) : 'Price unavailable';
     const s = loadPaperState();
     $('tt-ticket-avail').textContent = side === 'BUY'
-      ? fmt.usd(s.cash) + ' cash'
+      ? fmt.bal(s.cash) + ' cash'
       : fmt.num(heldQty(), 6) + ' ' + selected.symbol;
     $('tt-side-buy').classList.toggle('btn-primary', side === 'BUY');
     $('tt-side-sell').classList.toggle('btn-primary', side === 'SELL');
@@ -537,8 +541,8 @@ export function renderTerminal(panel) {
     body.innerHTML = '<h3 style="margin-top:0">Positions &amp; Balances</h3><p class="muted">Loading live prices…</p>';
     if (st.positions.length === 0) {
       body.innerHTML = '<h3 style="margin-top:0">Positions &amp; Balances</h3>'
-        + '<div class="kv"><span class="k">Cash</span><span class="v">' + fmt.usd(st.cash) + '</span></div>'
-        + '<div class="kv"><span class="k">Total portfolio</span><span class="v">' + fmt.usd(st.cash) + '</span></div>'
+        + '<div class="kv"><span class="k">Cash</span><span class="v">' + fmt.bal(st.cash) + '</span></div>'
+        + '<div class="kv"><span class="k">Total portfolio</span><span class="v">' + fmt.bal(st.cash) + '</span></div>'
         + '<p class="muted">No open positions yet — place your first paper trade from the Trade Ticket.</p>';
       return;
     }
@@ -564,10 +568,10 @@ export function renderTerminal(panel) {
         + '<td class="num ' + (pp === null ? '' : pp > 0 ? 'up' : pp < 0 ? 'down' : '') + '">' + (pp !== null ? (pp >= 0 ? '+' : '') + fmt.usd(pp) : '—') + '</td></tr>';
     }).join('');
     body.innerHTML = '<h3 style="margin-top:0">Positions &amp; Balances</h3>'
-      + '<div class="kv"><span class="k">Cash</span><span class="v">' + fmt.usd(st.cash) + '</span></div>'
-      + '<div class="kv"><span class="k">Positions value (live)</span><span class="v">' + fmt.usd(posValue) + '</span></div>'
-      + '<div class="kv"><span class="k">Total portfolio</span><span class="v">' + fmt.usd(total) + '</span></div>'
-      + '<div class="kv"><span class="k">Total P&amp;L vs $10,000 start</span><span class="v ' + (pnl > 0 ? 'up' : pnl < 0 ? 'down' : '') + '">' + (pnl >= 0 ? '+' : '') + fmt.usd(pnl) + '</span></div>'
+      + '<div class="kv"><span class="k">Cash</span><span class="v">' + fmt.bal(st.cash) + '</span></div>'
+      + '<div class="kv"><span class="k">Positions value (live)</span><span class="v">' + fmt.bal(posValue) + '</span></div>'
+      + '<div class="kv"><span class="k">Total portfolio</span><span class="v">' + fmt.bal(total) + '</span></div>'
+      + '<div class="kv"><span class="k">Total P&amp;L vs $10,000 start</span><span class="v ' + (pnl > 0 ? 'up' : pnl < 0 ? 'down' : '') + '">' + (pnl >= 0 ? '+' : '') + fmt.bal(pnl) + '</span></div>'
       + (unknown > 0 ? '<p class="small muted">Live price unavailable for ' + unknown + ' position(s); value excluded above.</p>' : '')
       + '<table><thead><tr><th>Symbol</th><th class="num">Qty</th><th class="num">Avg price</th><th class="num">Live price</th><th class="num">Value</th><th class="num">Unrealized P&amp;L</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
