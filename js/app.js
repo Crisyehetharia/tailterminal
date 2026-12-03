@@ -16,6 +16,7 @@ import { renderSolana } from './solana.js';
 import { renderLiquidity } from './liquidity.js';
 import { renderRisk } from './risk.js';
 import { renderKyc } from './kyc.js';
+import { initSidebar } from './sidebar.js';
 
 // Shared state: the token currently selected anywhere in the app.
 // { kind: 'coin' (CoinGecko id) | 'token' (Solana mint address), id, address, symbol, name }
@@ -222,6 +223,7 @@ refreshApiStatus();
 applyFontSetting();
 maybeRefreshFxRate();
 initHeaderWallet(); // global wallet button in the header (all tabs)
+initSidebar(); // hamburger sidebar drawer (additional navigation)
 // Deep-link: index.html#futures (or any tab name) opens that tab directly.
 const initialTab = (typeof location !== 'undefined' ? location.hash || '' : '').slice(1);
 showTab(RENDERERS[initialTab] ? initialTab : 'terminal');
