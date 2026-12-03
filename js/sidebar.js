@@ -16,7 +16,7 @@ export const SOCIAL_LINKS = {
   github: 'https://github.com/Crisyehetharia',
   youtube: 'https://www.youtube.com/@crisyehet93',
   telegram: 'https://t.me/CrisyeHet93',
-  discord: '',
+  discord: 'https://discord.com/users/589838800272752641',
 };
 
 const SOCIAL_LABELS = {
