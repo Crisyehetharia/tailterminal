@@ -11,7 +11,7 @@
 // requests (403 "Access forbidden"), so a failed balance lookup is shown
 // honestly instead of a made-up balance.
 
-import { fmt, esc } from './api.js';
+import { fmt, esc, balancesHidden } from './api.js';
 
 const WALLET_RPC_URL = 'https://api.mainnet-beta.solana.com';
 
@@ -103,7 +103,9 @@ export function describeWallet(s = walletState) {
     truncated: truncAddr(s.address),
     balanceText: s.balanceLamports == null
       ? (s.balanceError ? 'Unavailable' : 'Loading…')
-      : fmt.num(s.balanceLamports / 1e9, 6) + ' SOL',
+      // Hide Balances masks the actual figure only — Loading/Unavailable
+      // states stay honest (there is nothing to hide in them).
+      : (balancesHidden() ? '•••' : fmt.num(s.balanceLamports / 1e9, 6)) + ' SOL',
   };
 }
 
@@ -432,7 +434,7 @@ export function initHeaderDepWd() {
     const w = loadPaperWallet();
     menu.innerHTML = `
       <p><b>Deposit / Withdraw (Simulated)</b></p>
-      <div class="kv"><span class="k">Paper balance</span><span class="v">${fmt.usd(w.balance)}</span></div>
+      <div class="kv"><span class="k">Paper balance</span><span class="v">${fmt.bal(w.balance)}</span></div>
       <div id="tt-depwd-addr">${depositAddressHtml()}</div>
       <div class="form-row" style="margin-top:10px">
         <div><input id="tt-depwd-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (USD)" value="100"></div>
@@ -471,7 +473,7 @@ export function initHeaderDepWd() {
       const m2 = menu.querySelector('#tt-depwd-msg');
       if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
         + fmt.usd(amount) + ' (simulated)' + (kind === 'withdraw' ? ' to ' + truncAddr(dest) : '')
-        + '. New balance: ' + fmt.usd(res.wallet.balance) + '.';
+        + '. New balance: ' + fmt.bal(res.wallet.balance) + '.';
     }
     menu.querySelector('#tt-depwd-deposit').addEventListener('click', () => depWithdraw('deposit'));
     menu.querySelector('#tt-depwd-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
