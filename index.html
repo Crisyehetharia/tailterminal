@@ -8,10 +8,13 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
-    <span class="logo"><span class="logo-mark">◤</span> TailTerminal</span>
-    <span class="tagline">Long-tail Solana trading terminal</span>
-    <span id="xmas-badge" class="xmas-badge">Merry Christmas · Happy New Year 2027</span>
+  <div class="top-left">
+    <button id="menu-btn" class="btn btn-ghost" type="button" aria-label="Open menu">☰</button>
+    <div class="brand">
+      <span class="logo"><span class="logo-mark">◤</span> TailTerminal</span>
+      <span class="tagline">Long-tail Solana trading terminal</span>
+      <span id="xmas-badge" class="xmas-badge">Merry Christmas · Happy New Year 2027</span>
+    </div>
   </div>
   <div class="top-actions">
     <span id="api-status" class="api-status" title="CoinGecko API mode">API: keyless</span>
@@ -137,6 +140,44 @@
   <span class="sep">·</span>
   <span>Paper trading only by default. Real swaps require your own wallet confirmation.</span>
 </footer>
+
+<div id="sidebar-overlay" class="drawer-overlay hidden" aria-hidden="true"></div>
+<aside id="sidebar-drawer" class="sidebar-drawer hidden" role="dialog" aria-label="Menu">
+  <div class="drawer-head">
+    <h2>TailTerminal</h2>
+    <button id="sidebar-close" class="drawer-close" type="button" aria-label="Close menu">×</button>
+  </div>
+  <div class="drawer-body">
+    <div id="sidebar-menu">
+      <div class="drawer-section">Trade</div>
+      <button class="side-item" type="button" data-nav="markets">Markets</button>
+      <button class="side-item" type="button" data-nav="spot">Spot</button>
+      <button class="side-item" type="button" data-nav="swap">Swap</button>
+      <div class="drawer-section">Account</div>
+      <button class="side-item" type="button" data-nav="dashboard">Dashboard</button>
+      <button class="side-item" type="button" data-nav="deposit">Deposit</button>
+      <button class="side-item" type="button" data-nav="withdraw">Withdraw</button>
+      <button class="side-item" type="button" data-nav="orders">Orders</button>
+      <button class="side-item" type="button" data-nav="trades">Trades</button>
+      <button class="side-item" type="button" data-nav="addressbook">Address Book</button>
+      <button class="side-item" type="button" data-nav="settings">Settings</button>
+      <div class="drawer-section">Announcements</div>
+      <div id="sidebar-announcements"></div>
+      <div class="drawer-section">Docs</div>
+      <a class="side-item" href="https://github.com/Crisyehetharia/tailterminal#readme" target="_blank" rel="noopener">Docs</a>
+      <div class="drawer-section">More from TailTerminal</div>
+      <div id="sidebar-socials"></div>
+      <div class="drawer-section">Legal</div>
+      <button class="side-item" type="button" data-legal="privacy">Privacy Policy</button>
+      <button class="side-item" type="button" data-legal="terms">Terms of Service</button>
+    </div>
+    <div id="sidebar-legal" class="hidden">
+      <button id="sidebar-legal-back" class="btn" type="button">← Back</button>
+      <h3 id="sidebar-legal-title"></h3>
+      <p id="sidebar-legal-body"></p>
+    </div>
+  </div>
+</aside>
 
 <div id="settings-overlay" class="drawer-overlay hidden" aria-hidden="true"></div>
 <aside id="settings-drawer" class="drawer hidden" role="dialog" aria-label="Settings">
