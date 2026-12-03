@@ -256,7 +256,7 @@ export function renderFutures(panel) {
   function renderWallet() {
     const w = wallet();
     walletEl.innerHTML = `<h3 style="margin-top:0">Paper futures wallet</h3>
-      <p>Available balance: <b>${esc(fmt.usd(w.balance))}</b> &nbsp;·&nbsp; Margin locked in open positions: <b>${esc(fmt.usd(lockedMargin()))}</b> &nbsp;·&nbsp; Total equity: <b>${esc(fmt.usd(w.balance + lockedMargin()))}</b></p>
+      <p>Available balance: <b>${esc(fmt.bal(w.balance))}</b> &nbsp;·&nbsp; Margin locked in open positions: <b>${esc(fmt.bal(lockedMargin()))}</b> &nbsp;·&nbsp; Total equity: <b>${esc(fmt.bal(w.balance + lockedMargin()))}</b></p>
       <p class="hint">Virtual USD only — starts at ${esc(fmt.usd(START_BALANCE))}. <button class="btn btn-ghost" id="tt-fut-reset">Reset wallet</button></p>
       <div class="dep-wd">
         <p class="hint" style="margin-top:10px"><b>Deposit / Withdraw</b> — Simulated — virtual funds only, no real money moves.</p>
@@ -306,7 +306,7 @@ export function renderFutures(panel) {
       const m2 = walletEl.querySelector('#tt-fut-dep-msg');
       if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
         + fmt.usd(amount) + ' (simulated)' + (kind === 'withdraw' ? ' to ' + truncAddr(dest) : '')
-        + '. New balance: ' + fmt.usd(res.wallet.balance) + '.';
+        + '. New balance: ' + fmt.bal(res.wallet.balance) + '.';
     }
     walletEl.querySelector('#tt-fut-deposit').addEventListener('click', () => depWithdraw('deposit'));
     walletEl.querySelector('#tt-fut-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
@@ -609,7 +609,7 @@ export function renderFutures(panel) {
       if (mark == null || !shouldFillLimit(o.side, o.limitPrice, mark)) continue;
       if (o.margin > w.balance) {
         o.status = 'failed';
-        o.error = 'Insufficient paper balance at fill (' + fmt.usd(w.balance) + ' available).';
+        o.error = 'Insufficient paper balance at fill (' + fmt.bal(w.balance) + ' available).';
         changed = true;
         continue;
       }
@@ -700,7 +700,7 @@ export function renderFutures(panel) {
     if (!coinId) { msgEl.textContent = 'Enter a CoinGecko coin id.'; return; }
     if (!(margin > 0)) { msgEl.textContent = 'Margin must be greater than 0.'; return; }
     const w = wallet();
-    if (margin > w.balance) { msgEl.textContent = `Not enough paper balance (${fmt.usd(w.balance)} available).`; return; }
+    if (margin > w.balance) { msgEl.textContent = `Not enough paper balance (${fmt.bal(w.balance)} available).`; return; }
 
     if (orderType === 'limit') {
       const lp = Number(limitPriceInput.value);
@@ -725,7 +725,7 @@ export function renderFutures(panel) {
     fetchPrice(coinId).then((mark) => {
       if (mark == null) { msgEl.textContent = `No live price for "${coinId}".`; return; }
       const w2 = wallet();
-      if (margin > w2.balance) { msgEl.textContent = `Not enough paper balance (${fmt.usd(w2.balance)} available).`; return; }
+      if (margin > w2.balance) { msgEl.textContent = `Not enough paper balance (${fmt.bal(w2.balance)} available).`; return; }
       const s = getSlippagePct();
       const entry = slipPrice(mark, s, side === 'long' ? +1 : -1);
       const pos = calcPosition({ side, entryPrice: entry, leverage: lev, margin });
