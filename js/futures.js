@@ -13,8 +13,16 @@
 // remaining equity (MMR * qty * liqPrice) is returned, the rest is lost.
 // Funding: CoinGecko has no funding-rate feed, so paper positions are NOT
 // charged funding — this is stated in the UI, not hidden.
+// Slippage: MARKET fills execute with simulated slippage (the shared
+// Settings value, default 0.1%, worst case = full tolerance, adverse to the
+// trader): long opens / short closes pay mark*(1+s), short opens / long
+// closes receive mark*(1-s). The exec price is stored as the entry/exit
+// price and the slippage is stated in the confirmation — never hidden.
+// LIMIT orders fill exactly at the limit price: no slippage, ever.
+// Liquidations close at the liquidation price by the protocol, not as a
+// market fill: no slippage there either.
 
-import { cg, fmt, el, esc } from './api.js';
+import { cg, fmt, el, esc, getSlippagePct, slipPrice } from './api.js';
 import { walletState, subscribeWallet, describeWallet, depositAddressHtml, wireDepositAddressCopy, withdrawDestHtml, wireWithdrawDestInput, withdrawDestError, truncAddr } from './wallet.js'; // global header wallet (status display only)
 import { toCandlesOhlc, ohlcLegend, summarizeCandles, drawCandles, drawChart } from './token.js';
 
@@ -329,8 +337,18 @@ export function renderFutures(panel) {
     return livePrice != null && priceCoin === formCoin() ? livePrice : null;
   }
 
+  // Market fill price: the mark shifted by the full slippage tolerance,
+  // adverse to the trader. Limit orders keep the exact limit price.
+  function marketEntry(mark) {
+    if (mark == null) return null;
+    return orderType === 'market'
+      ? slipPrice(mark, getSlippagePct(), side === 'long' ? +1 : -1)
+      : mark;
+  }
+
   function renderPreview() {
-    const entry = entryPrice();
+    const mark = entryPrice();
+    const entry = marketEntry(mark);
     const margin = Number(marginInput.value);
     openBtn.textContent = orderType === 'market'
       ? `Open ${side === 'long' ? 'Long' : 'Short'} ${lev}x`
@@ -348,7 +366,7 @@ export function renderFutures(panel) {
     if (!(margin > 0)) { previewEl.innerHTML = '<p class="hint">Margin must be greater than 0.</p>'; return; }
     const p = calcPosition({ side, entryPrice: entry, leverage: lev, margin });
     previewEl.innerHTML = `<table><tbody>
-      <tr><td>Entry (${orderType === 'limit' ? 'limit' : 'live'})</td><td><b>${esc(fmt.price(entry))}</b></td></tr>
+      <tr><td>Entry (${orderType === 'limit' ? 'limit' : 'live'})</td><td><b>${esc(fmt.price(entry))}</b>${orderType === 'market' && mark != null ? ' <span class="hint">(mark ' + esc(fmt.price(mark)) + ', incl. ' + getSlippagePct() + '% simulated slippage)</span>' : ''}</td></tr>
       <tr><td>Notional (${lev}x)</td><td>${esc(fmt.usd(p.notional))}</td></tr>
       <tr><td>Position size</td><td>${esc(fmt.num(p.qty, 4))} ${esc(formSymbol())}</td></tr>
       <tr><td>Liquidation price</td><td><b>${esc(fmt.price(p.liqPrice))}</b> (${side === 'long' ? 'price falling to this level liquidates' : 'price rising to this level liquidates'})</td></tr>
@@ -660,15 +678,19 @@ export function renderFutures(panel) {
     if (!p) return;
     const mark = marks[p.coinId];
     if (mark == null) { msgEl.textContent = 'Refresh marks first — the close price is the live mark price.'; return; }
-    const { pnl, returned } = calcClose({ side: p.side, entryPrice: p.entryPrice, exitPrice: mark, qty: p.qty, margin: p.margin, leverage: p.leverage });
+    // Manual close is a market fill: the exit is shifted by simulated
+    // slippage, adverse to the trader (longs sell lower, shorts buy higher).
+    const s = getSlippagePct();
+    const exit = slipPrice(mark, s, p.side === 'long' ? -1 : +1);
+    const { pnl, returned } = calcClose({ side: p.side, entryPrice: p.entryPrice, exitPrice: exit, qty: p.qty, margin: p.margin, leverage: p.leverage });
     const w = wallet();
     w.balance += returned;
     saveWallet(w);
     saveOpen(list.filter((x) => x.id !== id));
     const closed = loadClosed();
-    closed.push({ ...p, exitPrice: mark, pnl, closedAt: Date.now(), reason });
+    closed.push({ ...p, exitPrice: exit, pnl, closedAt: Date.now(), reason });
     saveClosed(closed);
-    msgEl.textContent = `Closed ${p.symbol} ${p.side} ${p.leverage}x at ${fmt.price(mark)} — realized P&L ${fmt.usd(pnl)}.`;
+    msgEl.textContent = `Closed ${p.symbol} ${p.side} ${p.leverage}x at ${fmt.price(exit)} (mark ${fmt.price(mark)}, incl. ${s}% simulated slippage) — realized P&L ${fmt.usd(pnl)}.`;
     renderWallet(); renderOpen(); renderClosed();
   }
 
@@ -697,12 +719,15 @@ export function renderFutures(panel) {
       return;
     }
 
-    // Market: open at the live mark price.
+    // Market: open at the live mark price, shifted by simulated slippage
+    // (worst case, adverse to the trader). The mark itself stays the mark.
     msgEl.textContent = 'Fetching live entry price…';
-    fetchPrice(coinId).then((entry) => {
-      if (entry == null) { msgEl.textContent = `No live price for "${coinId}".`; return; }
+    fetchPrice(coinId).then((mark) => {
+      if (mark == null) { msgEl.textContent = `No live price for "${coinId}".`; return; }
       const w2 = wallet();
       if (margin > w2.balance) { msgEl.textContent = `Not enough paper balance (${fmt.usd(w2.balance)} available).`; return; }
+      const s = getSlippagePct();
+      const entry = slipPrice(mark, s, side === 'long' ? +1 : -1);
       const pos = calcPosition({ side, entryPrice: entry, leverage: lev, margin });
       const list = loadOpen();
       list.push({
@@ -714,10 +739,10 @@ export function renderFutures(panel) {
       saveOpen(list);
       w2.balance -= margin;
       saveWallet(w2);
-      marks[coinId] = entry;
-      livePrice = entry;
+      marks[coinId] = mark;
+      livePrice = mark;
       priceCoin = coinId;
-      msgEl.textContent = `Opened ${side} ${lev}x ${formSymbol()} at ${fmt.price(entry)} — liquidation ${fmt.price(pos.liqPrice)}.`;
+      msgEl.textContent = `Opened ${side} ${lev}x ${formSymbol()} at ${fmt.price(entry)} (mark ${fmt.price(mark)}, incl. ${s}% simulated slippage) — liquidation ${fmt.price(pos.liqPrice)}.`;
       renderPairStrip(); renderWallet(); renderOpen(); renderPreview();
     }).catch((e) => { msgEl.textContent = 'Failed to load price: ' + e.message; });
   }
