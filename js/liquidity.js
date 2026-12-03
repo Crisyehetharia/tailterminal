@@ -23,6 +23,19 @@
 // answers 401 to browser-origin requests without an API key (verified
 // 3 Dec 2026), so keyless mode shows "—" for the stats — honestly, with a
 // pointer at Settings — while pair prices still load from /simple/price.
+//
+// Price loading resilience (added after the live check 3 Dec 2026 found the
+// tab stuck on "Loading live prices…" keyless): all CoinGecko requests share
+// one global queue in api.js (12 s interval keyless, 65 s wait on each 429),
+// so a fresh tab's /simple/price call can sit queued for minutes behind
+// earlier tabs' requests and rate-limit retries while the shared IP is
+// throttled. To survive that, this module (a) reuses a recent price snapshot
+// from localStorage (tt_lp_prices_v1, < 10 min old, clearly labelled with its
+// timestamp) so the form works at once on repeat visits, (b) retries a failed
+// price load up to 3 times with visible attempt status, and (c) ends in an
+// honest failed state with a Retry button instead of an eternal spinner.
+// No price is ever invented: without live or snapshot prices the form stays
+// locked and says so.
 
 import { cg, fmt, esc, ATTRIB_HTML, GECKO_TERMINAL_HTML } from './api.js';
 import { loadWallet, saveWallet, applyPaperWithdraw, applyPaperDeposit } from './futures.js';
@@ -37,6 +50,39 @@ export const LP_PAIRS = [
 ];
 
 export const LP_KEY = 'tt_lp_positions_v1'; // open LP positions (simulated)
+
+// Recent pair prices, kept so the tab stays usable while a fresh live load
+// is still queued behind CoinGecko's keyless rate limit. A snapshot is only
+// trusted when it is < PRICES_MAX_AGE_MS old and holds a positive price for
+// every pair token; anything else is ignored (never a guessed price).
+export const PRICES_KEY = 'tt_lp_prices_v1';
+export const PRICES_MAX_AGE_MS = 10 * 60 * 1000;
+
+export function loadPriceSnapshot() {
+  try {
+    const s = JSON.parse(localStorage.getItem(PRICES_KEY) || 'null');
+    if (!s || typeof s.at !== 'number' || !s.prices || typeof s.prices !== 'object') return null;
+    if (Date.now() - s.at > PRICES_MAX_AGE_MS) return null;
+    const ids = new Set(LP_PAIRS.flatMap((p) => [p.a.id, p.b.id]));
+    const out = {};
+    for (const id of ids) {
+      const v = s.prices[id];
+      if (typeof v !== 'number' || !(v > 0)) return null;
+      out[id] = v;
+    }
+    return { at: s.at, prices: out };
+  } catch {
+    return null;
+  }
+}
+
+export function savePriceSnapshot(prices) {
+  try {
+    localStorage.setItem(PRICES_KEY, JSON.stringify({ at: Date.now(), prices }));
+  } catch {
+    // Storage unavailable — the tab still works, it just won't cache prices.
+  }
+}
 
 // ---------- pure math (exported for testing) ----------
 
@@ -209,6 +255,10 @@ export function renderLiquidity(panel) {
 
   const q = (sel) => panel.querySelector(sel);
   let prices = null; // { coinId: usd }
+  let pricesState = 'loading'; // 'loading' | 'ready' | 'stale' | 'failed'
+  let pricesAttempts = 0; // load attempts this tab visit (max 3 before 'failed')
+  let pricesInFlight = false;
+  let pricesStaleAt = null; // timestamp of the snapshot in use, or null
   let poolStats = {}; // pair -> { poolName, tvl, volume24h, feeTier } | null
   let poolStatsState = 'loading'; // 'loading' | 'ready' | 'unavailable'
   let poolStatsError = '';
@@ -231,7 +281,11 @@ export function renderLiquidity(panel) {
     const box = q('#lp-pairs');
     if (!box) return;
     if (!prices) {
-      box.innerHTML = '<p class="muted">Loading live prices…</p>';
+      box.innerHTML = pricesState === 'failed'
+        ? '<p class="muted">Live prices couldn\'t load — CoinGecko is rate-limiting keyless requests. Set an API key in Settings for instant prices, or try again.</p><p><button class="btn" type="button" id="lp-retry-prices">Retry prices</button></p>'
+        : '<p class="muted">Loading live prices… (attempt ' + pricesAttempts + '/3 — keyless CoinGecko requests can be slow when rate-limited)</p>';
+      const retry = box.querySelector('#lp-retry-prices');
+      if (retry) retry.addEventListener('click', () => { pricesAttempts = 0; loadPrices(); });
       return;
     }
     const rows = LP_PAIRS.map((p) => {
@@ -251,14 +305,17 @@ export function renderLiquidity(panel) {
     box.innerHTML = `<table><thead><tr><th>Pool</th><th class="num">Price A (USD)</th><th class="num">Price B (USD)</th><th class="num">TVL</th><th class="num">Volume 24h</th><th class="num">Fee tier</th></tr></thead><tbody>${rows}</tbody></table>`;
     const note = q('#lp-pools-note');
     if (note) {
+      const staleNote = pricesState === 'stale' && pricesStaleAt
+        ? 'Prices as of ' + new Date(pricesStaleAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' — refreshing live prices… '
+        : '';
       if (poolStatsState === 'unavailable') {
-        note.textContent = poolStatsError.includes('401')
+        note.textContent = staleNote + (poolStatsError.includes('401')
           ? 'Pool stats (TVL, volume, fee tier) need a CoinGecko API key — set one in Settings (top right). Prices above still load without a key.'
-          : 'Pool stats unavailable: ' + poolStatsError;
+          : 'Pool stats unavailable: ' + poolStatsError);
       } else if (poolStatsState === 'ready' && LP_PAIRS.some((p) => !statsFor(p.pair))) {
-        note.textContent = 'Some pairs have no trending-pool match right now — their TVL / volume / fee tier show "—".';
+        note.textContent = staleNote + 'Some pairs have no trending-pool match right now — their TVL / volume / fee tier show "—".';
       } else {
-        note.textContent = '';
+        note.textContent = staleNote;
       }
     }
   }
@@ -270,7 +327,9 @@ export function renderLiquidity(panel) {
     const priceA = prices?.[p.a.id];
     const priceB = prices?.[p.b.id];
     if (!priceA || !priceB) {
-      box.innerHTML = '<p class="muted">Loading live prices…</p>';
+      box.innerHTML = pricesState === 'failed'
+        ? '<p class="muted">Live prices couldn\'t load — retry from the Pools section above, or set an API key in Settings.</p>'
+        : '<p class="muted">Loading live prices…</p>';
       return;
     }
     const usd = Number(q('#lp-usd').value);
@@ -325,7 +384,9 @@ export function renderLiquidity(panel) {
     const priceA = prices?.[p.a.id];
     const priceB = prices?.[p.b.id];
     if (!priceA || !priceB) {
-      if (msg) msg.textContent = 'Prices are still loading — try again in a moment.';
+      if (msg) msg.textContent = pricesState === 'failed'
+        ? 'Live prices couldn\'t load — retry from the Pools section above, or set an API key in Settings.'
+        : 'Prices are still loading — try again in a moment.';
       return;
     }
     const usd = Number(q('#lp-usd').value);
@@ -373,7 +434,9 @@ export function renderLiquidity(panel) {
     const priceA = prices?.[pos.idA];
     const priceB = prices?.[pos.idB];
     if (!priceA || !priceB) {
-      if (msg) msg.textContent = 'Prices are still loading — try again in a moment.';
+      if (msg) msg.textContent = pricesState === 'failed'
+        ? 'Live prices couldn\'t load — retry from the Pools section above, or set an API key in Settings.'
+        : 'Prices are still loading — try again in a moment.';
       return;
     }
     const v = calcPositionValue({ qtyA: pos.qtyA, qtyB: pos.qtyB, priceA, priceB });
@@ -395,17 +458,42 @@ export function renderLiquidity(panel) {
   }
 
   async function loadPrices() {
+    if (pricesInFlight) return; // one load at a time — Refresh/retry clicks don't double-queue
+    pricesInFlight = true;
+    pricesAttempts += 1;
+    if (pricesState !== 'stale') pricesState = 'loading';
+    renderPairs();
+    renderPreview();
     const ids = [...new Set(LP_PAIRS.flatMap((p) => [p.a.id, p.b.id]))].join(',');
     try {
       const data = await cg('/simple/price', { ids, vs_currencies: 'usd' }, { ttl: 120000 });
-      prices = {};
+      const next = {};
+      let ok = false;
       for (const id of ids.split(',')) {
         const v = data?.[id]?.usd;
-        if (typeof v === 'number' && v > 0) prices[id] = v;
+        if (typeof v === 'number' && v > 0) { next[id] = v; ok = true; }
       }
+      if (!ok) throw new Error('CoinGecko returned no usable prices');
+      prices = next;
+      pricesState = 'ready';
+      pricesStaleAt = null;
+      savePriceSnapshot(next);
     } catch {
-      prices = {};
+      if (pricesAttempts < 3) {
+        // Still queued/rate-limited most likely — try again shortly. The
+        // shared cg() queue paces the actual request; this just re-queues.
+        pricesInFlight = false;
+        setTimeout(loadPrices, 5000);
+        renderPairs();
+        renderPreview();
+        return;
+      }
+      // Out of attempts. Keep snapshot prices when we have them (state
+      // stays 'stale' and the form keeps working); only go 'failed' when
+      // there is nothing at all to show.
+      if (!prices) pricesState = 'failed';
     }
+    pricesInFlight = false;
     renderPairs();
     renderPreview();
     renderPositions();
@@ -444,7 +532,7 @@ export function renderLiquidity(panel) {
     }
   });
 
-  q('#lp-refresh').addEventListener('click', () => { renderBalance(); loadPrices(); loadPoolStats(); });
+  q('#lp-refresh').addEventListener('click', () => { renderBalance(); pricesAttempts = 0; loadPrices(); loadPoolStats(); });
 
   // The paper balance can change from the header panel or the Futures tab
   // while this tab is open; the app renders each tab once, so refresh the
@@ -475,6 +563,15 @@ export function renderLiquidity(panel) {
   q('#lp-provide').addEventListener('click', provide);
 
   renderBalance();
+  // Use a recent price snapshot at once so the form works while the live
+  // load is still queued behind the keyless rate limit (see header comment);
+  // the live load below refreshes it in the background.
+  const snap = loadPriceSnapshot();
+  if (snap) {
+    prices = snap.prices;
+    pricesState = 'stale';
+    pricesStaleAt = snap.at;
+  }
   renderPairs();
   renderPreview();
   renderPositions();
