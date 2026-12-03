@@ -15,7 +15,7 @@
 // charged funding — this is stated in the UI, not hidden.
 
 import { cg, fmt, el, esc } from './api.js';
-import { walletState, subscribeWallet, describeWallet } from './wallet.js'; // global header wallet (status display only)
+import { walletState, subscribeWallet, describeWallet, depositAddressHtml, wireDepositAddressCopy, withdrawDestHtml, wireWithdrawDestInput, withdrawDestError, truncAddr } from './wallet.js'; // global header wallet (status display only)
 import { toCandlesOhlc, ohlcLegend, summarizeCandles, drawCandles, drawChart } from './token.js';
 
 export const MMR = 0.005; // maintenance margin rate, 0.5%
@@ -251,15 +251,19 @@ export function renderFutures(panel) {
       <p>Available balance: <b>${esc(fmt.usd(w.balance))}</b> &nbsp;·&nbsp; Margin locked in open positions: <b>${esc(fmt.usd(lockedMargin()))}</b> &nbsp;·&nbsp; Total equity: <b>${esc(fmt.usd(w.balance + lockedMargin()))}</b></p>
       <p class="hint">Virtual USD only — starts at ${esc(fmt.usd(START_BALANCE))}. <button class="btn btn-ghost" id="tt-fut-reset">Reset wallet</button></p>
       <div class="dep-wd">
-        <p class="hint" style="margin-top:10px"><b>Deposit / Withdraw (Simulated)</b> — virtual funds only, no real money moves.</p>
+        <p class="hint" style="margin-top:10px"><b>Deposit / Withdraw</b> — Simulated — virtual funds only, no real money moves.</p>
+        <div id="tt-fut-depaddr">${depositAddressHtml()}</div>
         <div class="form-row">
           <div><input id="tt-fut-dep-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (USD)" value="100"></div>
           <div style="flex:0 0 auto"><button class="btn" id="tt-fut-deposit" type="button">Deposit</button></div>
           <div style="flex:0 0 auto"><button class="btn" id="tt-fut-withdraw" type="button">Withdraw</button></div>
         </div>
+        ${withdrawDestHtml('tt-fut-dest')}
         <p class="hint" id="tt-fut-dep-msg" role="status"></p>
       </div>
       <div id="tt-fut-wallet-status"></div>`;
+    wireDepositAddressCopy(walletEl);
+    wireWithdrawDestInput(walletEl, 'tt-fut-dest');
     walletEl.querySelector('#tt-fut-reset').addEventListener('click', () => {
       if (!confirm('Reset the paper futures wallet to ' + fmt.usd(START_BALANCE) + ' and clear all open positions, limit orders and journal?')) return;
       saveWallet({ balance: START_BALANCE });
@@ -272,6 +276,16 @@ export function renderFutures(panel) {
     // Never touches the real SOL balance and never calls Phantom.
     function depWithdraw(kind) {
       const amount = Number(walletEl.querySelector('#tt-fut-dep-amt').value);
+      let dest = '';
+      if (kind === 'withdraw') {
+        dest = (walletEl.querySelector('#tt-fut-dest').value || '').trim();
+        const err = withdrawDestError(dest);
+        if (err) {
+          const m = walletEl.querySelector('#tt-fut-dep-msg');
+          if (m) m.textContent = err;
+          return;
+        }
+      }
       const res = kind === 'deposit' ? applyPaperDeposit(wallet(), amount) : applyPaperWithdraw(wallet(), amount);
       if (res.error) {
         const m = walletEl.querySelector('#tt-fut-dep-msg');
@@ -283,7 +297,8 @@ export function renderFutures(panel) {
       renderPreview();
       const m2 = walletEl.querySelector('#tt-fut-dep-msg');
       if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
-        + fmt.usd(amount) + ' (simulated). New balance: ' + fmt.usd(res.wallet.balance) + '.';
+        + fmt.usd(amount) + ' (simulated)' + (kind === 'withdraw' ? ' to ' + truncAddr(dest) : '')
+        + '. New balance: ' + fmt.usd(res.wallet.balance) + '.';
     }
     walletEl.querySelector('#tt-fut-deposit').addEventListener('click', () => depWithdraw('deposit'));
     walletEl.querySelector('#tt-fut-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
@@ -746,8 +761,15 @@ export function renderFutures(panel) {
   }));
   window.addEventListener('resize', () => redrawFutChart());
 
-  // Keep the wallet status in sync with the global header wallet.
-  subscribeWallet(() => renderFutWalletStatus());
+  // Keep the wallet status and the deposit address row in sync with the
+  // global header wallet (connect / disconnect / account change). Only the
+  // status box and the address row refresh — the amount / destination
+  // inputs are left untouched.
+  subscribeWallet(() => {
+    renderFutWalletStatus();
+    const box = walletEl.querySelector('#tt-fut-depaddr');
+    if (box) { box.innerHTML = depositAddressHtml(); wireDepositAddressCopy(walletEl); }
+  });
 
   // Refresh when another tab selects a coin.
   document.addEventListener('tt:select', (e) => {
