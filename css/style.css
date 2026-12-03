@@ -256,3 +256,7 @@ html.xmas #xmas-decor { display: block; }
 .wallet-menu p { margin: 0 0 8px; }
 .wallet-menu p:last-child { margin-bottom: 0; }
 .wallet-menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.receive-sec { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.receive-title { font-weight: 700; margin-bottom: 8px; }
+.receive-qr { background: #fff; border-radius: 10px; padding: 10px; width: max-content; margin: 0 auto 8px; }
+.receive-qr svg { display: block; width: 160px; height: auto; }
