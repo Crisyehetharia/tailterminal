@@ -1,0 +1,279 @@
+// TailTerminal — shared Phantom wallet state (single source of truth).
+// Used by the global header button (visible on every tab) and by the
+// Futures tab, which only *displays* the wallet status — it has no
+// connect button of its own. solana.js keeps its own tab-local logic and
+// stays in sync through the same window.solana events.
+//
+// Paper trading stays a simulation: the connected wallet is only the
+// paper-account identity — no real funds move, nothing executes on-chain.
+// Same Phantom pattern as solana.js, kept local so this module is
+// self-contained. The public Solana RPC is known to refuse browser
+// requests (403 "Access forbidden"), so a failed balance lookup is shown
+// honestly instead of a made-up balance.
+
+import { fmt } from './api.js';
+
+const WALLET_RPC_URL = 'https://api.mainnet-beta.solana.com';
+
+export const walletState = {
+  address: null, // base58 string, or null when not connected
+  balanceLamports: null, // null = not loaded yet
+  balanceError: null, // human-readable reason when the lookup failed
+};
+
+const subscribers = new Set();
+let wired = false;
+
+export function truncAddr(addr) { return addr.slice(0, 4) + '...' + addr.slice(-4); }
+
+export function hasPhantom() {
+  return typeof window !== 'undefined' && window.solana && window.solana.isPhantom;
+}
+
+export function getWalletAddress() { return walletState.address; }
+
+// Pure display snapshot, shared by the header menu and the Futures status
+// so both show the same address and balance text.
+export function describeWallet(s = walletState) {
+  if (!s.address) return { connected: false };
+  return {
+    connected: true,
+    address: s.address,
+    truncated: truncAddr(s.address),
+    balanceText: s.balanceLamports == null
+      ? (s.balanceError ? 'Unavailable' : 'Loading…')
+      : fmt.num(s.balanceLamports / 1e9, 6) + ' SOL',
+  };
+}
+
+export function subscribeWallet(cb) {
+  subscribers.add(cb);
+  return () => subscribers.delete(cb);
+}
+
+function notify() {
+  const snap = { ...walletState };
+  subscribers.forEach((cb) => { try { cb(snap); } catch { /* ignore */ } });
+}
+
+async function fetchBalance() {
+  const res = await fetch(WALLET_RPC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [walletState.address] }),
+  });
+  if (!res.ok) throw new Error('Solana RPC error ' + res.status);
+  const j = await res.json();
+  if (j.error) throw new Error('Solana RPC: ' + (j.error.message || 'unknown error'));
+  if (!j.result || typeof j.result.value !== 'number') throw new Error('Solana RPC: unexpected response');
+  return j.result.value; // lamports
+}
+
+export async function refreshWalletBalance() {
+  if (!walletState.address) return;
+  walletState.balanceError = null;
+  try {
+    walletState.balanceLamports = await fetchBalance();
+  } catch (e) {
+    walletState.balanceLamports = null;
+    walletState.balanceError = /403|Access forbidden/i.test(e.message || '')
+      ? 'the public Solana RPC refuses browser requests'
+      : (e.message || 'unknown error');
+  }
+  notify();
+}
+
+export async function connectWallet() {
+  const resp = await window.solana.connect();
+  walletState.address = resp.publicKey.toString();
+  walletState.balanceLamports = null;
+  walletState.balanceError = null;
+  notify();
+  await refreshWalletBalance();
+  return walletState.address;
+}
+
+export async function disconnectWallet() {
+  try { await window.solana.disconnect(); } catch { /* already disconnected */ }
+  walletState.address = null;
+  walletState.balanceLamports = null;
+  walletState.balanceError = null;
+  notify();
+}
+
+// Wire Phantom events once and silently restore a trusted session.
+// Safe to call again when Phantom was absent: wiring only happens once
+// Phantom is actually present.
+export function initWallet() {
+  if (wired || !hasPhantom()) return;
+  wired = true;
+  try {
+    if (window.solana.isConnected && window.solana.publicKey) {
+      walletState.address = window.solana.publicKey.toString();
+    }
+  } catch { /* ignore */ }
+  window.solana.on('connect', () => {
+    try { walletState.address = window.solana.publicKey.toString(); } catch { /* ignore */ }
+    walletState.balanceLamports = null;
+    walletState.balanceError = null;
+    notify();
+    refreshWalletBalance();
+  });
+  window.solana.on('disconnect', () => {
+    walletState.address = null;
+    walletState.balanceLamports = null;
+    walletState.balanceError = null;
+    notify();
+  });
+  window.solana.on('accountChanged', (pk) => {
+    walletState.address = pk ? pk.toString() : null;
+    walletState.balanceLamports = null;
+    walletState.balanceError = null;
+    notify();
+    if (walletState.address) refreshWalletBalance();
+  });
+  // Trusted apps only: silently restores a previous session, never prompts.
+  if (!walletState.address) {
+    window.solana.connect({ onlyIfTrusted: true }).then((resp) => {
+      walletState.address = resp.publicKey.toString();
+      notify();
+      refreshWalletBalance();
+    }).catch(() => { /* no trusted session — user connects manually */ });
+  }
+}
+
+// ---------- global header button ----------
+
+function setMenuOpen(menu, open) {
+  if (menu) menu.classList.toggle('hidden', !open);
+}
+
+export function initHeaderWallet() {
+  const btn = document.getElementById('wallet-btn');
+  const menu = document.getElementById('wallet-menu');
+  if (!btn || !menu) return;
+  let menuOpen = false;
+  let connecting = false;
+
+  function renderMenu() {
+    const d = describeWallet();
+    if (!d.connected && !hasPhantom()) {
+      menu.innerHTML = `
+        <p>Phantom wallet not detected in this browser.</p>
+        <div class="row">
+          <a class="btn btn-primary" href="https://phantom.app/" target="_blank" rel="noopener">Install Phantom</a>
+          <button class="btn" id="tt-wallet-recheck">Check again</button>
+        </div>
+        <p class="hint">Paper trading works without a wallet — the wallet is only your paper-account identity, never real funds.</p>`;
+      menu.querySelector('#tt-wallet-recheck').addEventListener('click', () => {
+        initWallet();
+        renderButton();
+        renderMenu();
+      });
+      return;
+    }
+    if (!d.connected) {
+      menu.innerHTML = `
+        <p>Phantom detected. Connect your wallet to play with your connected wallet identity.</p>
+        <button class="btn btn-primary" id="tt-wallet-connect">Connect Wallet</button>
+        <span class="muted small" id="tt-wallet-msg" style="margin-left:8px"></span>
+        <p class="hint">Paper trading is a simulation — no real funds move and nothing executes on-chain.</p>`;
+      menu.querySelector('#tt-wallet-connect').addEventListener('click', () => doConnect());
+      return;
+    }
+    menu.innerHTML = `
+      <div class="kv"><span class="k">Wallet</span><span class="v">${d.truncated}</span></div>
+      <div class="kv"><span class="k">Address</span><span class="v small" style="word-break:break-all">${d.address}</span></div>
+      <div class="kv"><span class="k">SOL balance</span><span class="v" id="tt-wallet-balance">${d.balanceText}</span></div>
+      ${walletState.balanceError ? `<p class="hint">Could not load balance: ${walletState.balanceError}.</p>` : ''}
+      <div class="row">
+        <button class="btn" id="tt-wallet-copy">Copy address</button>
+        <button class="btn btn-danger" id="tt-wallet-disconnect">Disconnect</button>
+      </div>
+      <p class="hint" id="tt-wallet-menu-msg"></p>
+      <p class="hint">Paper trading is a simulation — no real funds move and nothing executes on-chain. The connected wallet is only your paper-account identity.</p>`;
+    menu.querySelector('#tt-wallet-disconnect').addEventListener('click', async () => {
+      await disconnectWallet();
+      setMenuOpen(menu, false);
+      menuOpen = false;
+    });
+    menu.querySelector('#tt-wallet-copy').addEventListener('click', async () => {
+      const msg = menu.querySelector('#tt-wallet-menu-msg');
+      try {
+        await navigator.clipboard.writeText(walletState.address);
+        if (msg) msg.textContent = 'Address copied.';
+      } catch {
+        if (msg) msg.textContent = 'Copy failed — select the address above manually.';
+      }
+    });
+  }
+
+  function renderButton() {
+    const d = describeWallet();
+    if (d.connected) {
+      btn.textContent = d.truncated;
+      btn.classList.remove('btn-primary');
+      btn.title = 'Connected wallet ' + d.address + ' — click for details';
+    } else {
+      btn.textContent = connecting ? 'Connecting…' : 'Connect Wallet';
+      btn.classList.add('btn-primary');
+      btn.title = 'Connect your Phantom wallet';
+    }
+    btn.disabled = connecting;
+  }
+
+  function render() {
+    renderButton();
+    if (menuOpen) renderMenu();
+  }
+
+  async function doConnect() {
+    if (connecting) return;
+    // Open the menu first so the waiting / error message has somewhere to go.
+    menuOpen = true;
+    renderMenu();
+    setMenuOpen(menu, true);
+    const msg = menu.querySelector('#tt-wallet-msg');
+    connecting = true;
+    renderButton();
+    try {
+      if (msg) msg.textContent = 'Waiting for Phantom…';
+      await connectWallet();
+      renderMenu();
+    } catch (e) {
+      if (msg) msg.textContent = 'Connect failed: ' + (e && e.message ? e.message : 'rejected in wallet');
+    } finally {
+      connecting = false;
+      renderButton();
+    }
+  }
+
+  btn.addEventListener('click', () => {
+    if (connecting) return;
+    if (describeWallet().connected) {
+      menuOpen = !menuOpen;
+      if (menuOpen) renderMenu();
+      setMenuOpen(menu, menuOpen);
+      return;
+    }
+    if (!hasPhantom()) {
+      menuOpen = true;
+      renderMenu();
+      setMenuOpen(menu, true);
+      return;
+    }
+    doConnect();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!menuOpen) return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('.wallet-wrap')) return;
+    setMenuOpen(menu, false);
+    menuOpen = false;
+  });
+
+  initWallet();
+  subscribeWallet(render);
+  renderButton();
+  if (walletState.address) refreshWalletBalance();
+}
