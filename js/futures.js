@@ -15,6 +15,7 @@
 // charged funding — this is stated in the UI, not hidden.
 
 import { cg, fmt, el, esc } from './api.js';
+import { walletState, subscribeWallet, describeWallet } from './wallet.js'; // global header wallet (status display only)
 import { toCandlesOhlc, ohlcLegend, summarizeCandles, drawCandles, drawChart } from './token.js';
 
 export const MMR = 0.005; // maintenance margin rate, 0.5%
@@ -235,7 +236,8 @@ export function renderFutures(panel) {
     const w = wallet();
     walletEl.innerHTML = `<h3 style="margin-top:0">Paper futures wallet</h3>
       <p>Available balance: <b>${esc(fmt.usd(w.balance))}</b> &nbsp;·&nbsp; Margin locked in open positions: <b>${esc(fmt.usd(lockedMargin()))}</b> &nbsp;·&nbsp; Total equity: <b>${esc(fmt.usd(w.balance + lockedMargin()))}</b></p>
-      <p class="hint">Virtual USD only — starts at ${esc(fmt.usd(START_BALANCE))}. <button class="btn btn-ghost" id="tt-fut-reset">Reset wallet</button></p>`;
+      <p class="hint">Virtual USD only — starts at ${esc(fmt.usd(START_BALANCE))}. <button class="btn btn-ghost" id="tt-fut-reset">Reset wallet</button></p>
+      <div id="tt-fut-wallet-status"></div>`;
     walletEl.querySelector('#tt-fut-reset').addEventListener('click', () => {
       if (!confirm('Reset the paper futures wallet to ' + fmt.usd(START_BALANCE) + ' and clear all open positions, limit orders and journal?')) return;
       saveWallet({ balance: START_BALANCE });
@@ -244,6 +246,23 @@ export function renderFutures(panel) {
       saveLimitOrders([]);
       renderWallet(); renderOpen(); renderClosed(); renderLimits();
     });
+    renderFutWalletStatus();
+  }
+
+  // Wallet status only — the connect button lives in the global header.
+  // Re-renders whenever the shared wallet state changes (connect from the
+  // header, connect from the Solana tab, disconnect, account change).
+  function renderFutWalletStatus() {
+    const box = walletEl ? walletEl.querySelector('#tt-fut-wallet-status') : null;
+    if (!box) return;
+    const d = describeWallet(walletState);
+    if (!d.connected) {
+      box.innerHTML = '<p class="hint">No wallet connected — connect your wallet from the header to play as your address. Paper trading works without a wallet.</p>';
+      return;
+    }
+    box.innerHTML = '<div class="kv"><span class="k">Connected wallet</span><span class="v">' + esc(d.truncated) + '</span></div>'
+      + '<div class="kv"><span class="k">SOL balance</span><span class="v">' + esc(d.balanceText) + '</span></div>'
+      + '<p class="hint">Paper trading is a simulation — no real funds move and nothing executes on-chain. The connected wallet is only used as your paper-account identity.</p>';
   }
 
   function entryPrice() {
@@ -685,6 +704,9 @@ export function renderFutures(panel) {
     if (b.dataset.range !== chartRange) loadFutChart(b.dataset.range);
   }));
   window.addEventListener('resize', () => redrawFutChart());
+
+  // Keep the wallet status in sync with the global header wallet.
+  subscribeWallet(() => renderFutWalletStatus());
 
   // Refresh when another tab selects a coin.
   document.addEventListener('tt:select', (e) => {
