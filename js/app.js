@@ -1,4 +1,5 @@
 // TailTerminal — app shell: tab router, shared selected-token state, settings.
+import './xmas.js'; // optional Christmas & New Year theme (self-initialising)
 import { getSettings, saveSettings } from './api.js';
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
