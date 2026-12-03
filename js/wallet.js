@@ -142,6 +142,24 @@ export function initWallet() {
   }
 }
 
+// QR code for the Receive section — rendered fully offline from the
+// vendored qrcode-generator (js/qrcode.js, MIT, loaded as a classic
+// script in index.html so window.qrcode exists before this module runs).
+// Returns an SVG string, or '' when the library is unavailable — the
+// menu still shows the address and copy button in that case.
+function receiveQrSvg(address) {
+  try {
+    const lib = typeof window !== 'undefined' ? window.qrcode : null;
+    if (!lib || !address) return '';
+    const qr = lib(0, 'M'); // auto version, medium error correction
+    qr.addData(address);
+    qr.make();
+    return qr.createSvgTag(4, 4);
+  } catch {
+    return '';
+  }
+}
+
 // ---------- global header button ----------
 
 function setMenuOpen(menu, open) {
@@ -181,6 +199,7 @@ export function initHeaderWallet() {
       menu.querySelector('#tt-wallet-connect').addEventListener('click', () => doConnect());
       return;
     }
+    const qrSvg = receiveQrSvg(d.address);
     menu.innerHTML = `
       <div class="kv"><span class="k">Wallet</span><span class="v">${d.truncated}</span></div>
       <div class="kv"><span class="k">Address</span><span class="v small" style="word-break:break-all">${d.address}</span></div>
@@ -189,6 +208,12 @@ export function initHeaderWallet() {
       <div class="row">
         <button class="btn" id="tt-wallet-copy">Copy address</button>
         <button class="btn btn-danger" id="tt-wallet-disconnect">Disconnect</button>
+      </div>
+      <div class="receive-sec">
+        <p class="receive-title">Receive</p>
+        ${qrSvg ? `<div class="receive-qr" role="img" aria-label="QR code for wallet address">${qrSvg}</div>` : ''}
+        <p class="hint">Send SOL or SPL tokens to this address. Only send Solana-network assets to this address.</p>
+        <p><a href="https://solscan.io/account/${d.address}" target="_blank" rel="noopener">View on Solscan</a></p>
       </div>
       <p class="hint" id="tt-wallet-menu-msg"></p>
       <p class="hint">Paper trading is a simulation — no real funds move and nothing executes on-chain. The connected wallet is only your paper-account identity.</p>`;
