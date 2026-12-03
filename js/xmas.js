@@ -1,9 +1,8 @@
-// TailTerminal — optional Christmas & New Year theme (opt-in).
-// Default theme stays dark orange; this module only adds/removes the
-// `xmas` class on <html>, persists the choice in localStorage, and runs a
-// lightweight canvas snowfall (no external libraries).
-const KEY = 'tt-theme';
-const root = document.documentElement;
+// TailTerminal — Christmas & New Year theme: the ONLY theme.
+// <html> always carries class="xmas" (see index.html), so there is no
+// toggle and no saved preference. This module only runs the lightweight
+// canvas snowfall (no external libraries). It respects
+// prefers-reduced-motion and pauses while the tab is hidden.
 const reduceMotion = typeof matchMedia !== 'undefined'
   && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -66,49 +65,10 @@ function startSnow() {
   raf = requestAnimationFrame(tick);
 }
 
-function stopSnow() {
-  running = false;
-  cancelAnimationFrame(raf);
-  if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
-}
-
-export function isXmas() {
-  return root.classList.contains('xmas');
-}
-
-export function setXmas(on) {
-  root.classList.toggle('xmas', on);
-  try { localStorage.setItem(KEY, on ? 'xmas' : 'default'); } catch { /* private mode */ }
-  const btn = document.getElementById('xmas-btn');
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(on));
-    btn.classList.toggle('active', on);
-  }
-  if (on) startSnow(); else stopSnow();
-}
-
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { cancelAnimationFrame(raf); running = false; }
-  else if (isXmas()) startSnow();
+  else startSnow();
 });
 
-// Init: wire the header toggle via event delegation on `document`, restore
-// the saved choice (the inline <script> in <head> already applied the class
-// pre-paint to avoid a flash).
-// Delegation (not a listener on the button node itself): the toggle keeps
-// working even if this module evaluates before the button exists, or if the
-// header button node is ever replaced/re-rendered later.
-(function init() {
-  document.addEventListener('click', (e) => {
-    const t = e.target && typeof e.target.closest === 'function'
-      ? e.target.closest('#xmas-btn')
-      : null;
-    if (t) setXmas(!isXmas());
-  });
-  let saved = null;
-  try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
-  // Christmas is the default for December: apply it unless the user
-  // explicitly chose the orange theme ('default' saved). Always sync the
-  // button state (aria-pressed / active) on load, not just when turning on.
-  setXmas(saved !== 'default');
-})();
+// The Christmas theme is permanent: start the snowfall on load.
+startSnow();
