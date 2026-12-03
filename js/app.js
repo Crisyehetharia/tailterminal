@@ -1,6 +1,7 @@
 // TailTerminal — app shell: tab router, shared selected-token state, settings.
 import './xmas.js'; // optional Christmas & New Year theme (self-initialising)
 import { getSettings, saveSettings } from './api.js';
+import { initHeaderWallet } from './wallet.js'; // global header wallet button (all tabs)
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
 import { renderSizing } from './sizing.js';
@@ -94,6 +95,7 @@ document.getElementById('key-clear').addEventListener('click', () => {
 });
 
 refreshApiStatus();
+initHeaderWallet(); // global wallet button in the header (all tabs)
 // Deep-link: index.html#futures (or any tab name) opens that tab directly.
 const initialTab = (typeof location !== 'undefined' ? location.hash || '' : '').slice(1);
 showTab(RENDERERS[initialTab] ? initialTab : 'terminal');
