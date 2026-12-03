@@ -1,6 +1,6 @@
 // TailTerminal — app shell: tab router, shared selected-token state, settings.
 import './xmas.js'; // optional Christmas & New Year theme (self-initialising)
-import { getSettings, saveSettings, getSlippagePct, MAX_SLIPPAGE_PCT } from './api.js';
+import { getSettings, saveSettings, getSlippagePct, MAX_SLIPPAGE_PCT, refreshIdrRate, getIdrRateInfo, DISPLAY_SETTING_KEYS } from './api.js';
 import { initHeaderWallet } from './wallet.js'; // global header wallet button (all tabs)
 import { renderTerminal } from './terminal.js';
 import { renderDiscovery } from './discovery.js';
@@ -76,11 +76,21 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   if (b) showTab(b.dataset.tab);
 });
 
-// ---- settings modal ----
-const modal = document.getElementById('settings-modal');
+// ---- settings drawer (slide-over) ----
+const drawer = document.getElementById('settings-drawer');
+const overlay = document.getElementById('settings-overlay');
 const keyTypeEl = document.getElementById('key-type');
 const keyInputEl = document.getElementById('key-input');
 const slippageEl = document.getElementById('slippage-input');
+const hideBalancesEl = document.getElementById('hide-balances-input');
+const fontEl = document.getElementById('font-input');
+const currencyEl = document.getElementById('currency-input');
+const numberFormatEl = document.getElementById('number-format-input');
+const dateFormatEl = document.getElementById('date-format-input');
+const timeFormatEl = document.getElementById('time-format-input');
+const timezoneEl = document.getElementById('timezone-input');
+const weekBeginsEl = document.getElementById('week-begins-input');
+const idrNoteEl = document.getElementById('idr-rate-note');
 const apiStatusEl = document.getElementById('api-status');
 
 function refreshApiStatus() {
@@ -88,17 +98,64 @@ function refreshApiStatus() {
   apiStatusEl.textContent = s.keyType === 'none' ? 'API: keyless' : 'API: ' + s.keyType + ' key';
 }
 
+// Monospace font setting: a class on <html> (system stacks only).
+function applyFontSetting() {
+  document.documentElement.classList.toggle('font-mono', getSettings().font === 'mono');
+}
+
+// Honest IDR note under the Currency row: the cached rate + its age, or
+// the USD fallback when no rate has ever been fetched successfully.
+function updateIdrNote() {
+  if (!idrNoteEl) return;
+  if (currencyEl.value !== 'IDR') { idrNoteEl.textContent = ''; return; }
+  const info = getIdrRateInfo();
+  if (info) {
+    const mins = Math.max(0, Math.round((Date.now() - info.at) / 60000));
+    idrNoteEl.textContent = 'IDR rate: 1 USDT ≈ Rp' + info.rate.toLocaleString('en-US')
+      + (mins < 1 ? ' (just now)' : mins < 60 ? ' (updated ' + mins + ' min ago)' : ' (updated ' + Math.round(mins / 60) + ' h ago)')
+      + '. Amounts are converted for display only.';
+  } else {
+    idrNoteEl.textContent = 'IDR rate unavailable — amounts are shown in USD until the rate loads.';
+  }
+}
+
+async function maybeRefreshIdrRate() {
+  if (getSettings().currency !== 'IDR') return;
+  await refreshIdrRate();
+  updateIdrNote();
+}
+
+function closeSettings() {
+  drawer.classList.add('hidden');
+  overlay.classList.add('hidden');
+}
+
 function openSettings() {
   const s = getSettings();
   keyTypeEl.value = s.keyType;
   keyInputEl.value = s.key || '';
   slippageEl.value = String(s.slippagePct);
-  modal.classList.remove('hidden');
+  hideBalancesEl.checked = s.hideBalances;
+  fontEl.value = s.font;
+  currencyEl.value = s.currency;
+  numberFormatEl.value = s.numberFormat;
+  dateFormatEl.value = s.dateFormat;
+  timeFormatEl.value = s.timeFormat;
+  timezoneEl.value = s.timezone;
+  weekBeginsEl.value = s.weekBeginsOn;
+  updateIdrNote();
+  drawer.classList.remove('hidden');
+  overlay.classList.remove('hidden');
+  // Refresh the IDR rate in the background while the drawer is open.
+  maybeRefreshIdrRate();
 }
 
 document.getElementById('settings-btn').addEventListener('click', openSettings);
-document.getElementById('settings-close').addEventListener('click', () => modal.classList.add('hidden'));
-modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+document.getElementById('settings-close').addEventListener('click', closeSettings);
+overlay.addEventListener('click', closeSettings);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !drawer.classList.contains('hidden')) closeSettings();
+});
 document.getElementById('key-save').addEventListener('click', () => {
   const keyType = keyTypeEl.value;
   const key = keyInputEl.value.trim();
@@ -108,19 +165,43 @@ document.getElementById('key-save').addEventListener('click', () => {
     alert('Paper slippage must be between 0 and ' + MAX_SLIPPAGE_PCT + '%.');
     return;
   }
-  saveSettings({ keyType, key: keyType === 'none' ? '' : key, slippagePct });
+  const before = getSettings();
+  const next = {
+    ...before,
+    keyType, key: keyType === 'none' ? '' : key, slippagePct,
+    hideBalances: hideBalancesEl.checked,
+    font: fontEl.value,
+    currency: currencyEl.value,
+    numberFormat: numberFormatEl.value,
+    dateFormat: dateFormatEl.value,
+    timeFormat: timeFormatEl.value,
+    timezone: timezoneEl.value,
+    weekBeginsOn: weekBeginsEl.value,
+  };
+  saveSettings(next);
   refreshApiStatus();
-  modal.classList.add('hidden');
+  applyFontSetting();
+  // Display settings only take effect on already-rendered tabs after a
+  // reload (tabs render once). Key/slippage-only saves keep the old
+  // behaviour: close the drawer, no reload.
+  const displayChanged = DISPLAY_SETTING_KEYS.some(k => before[k] !== next[k]);
+  if (displayChanged) {
+    try { location.reload(); } catch { /* non-browser env */ }
+    return;
+  }
+  closeSettings();
 });
 document.getElementById('key-clear').addEventListener('click', () => {
-  // Clear only the key — the slippage setting is preserved.
-  saveSettings({ keyType: 'none', key: '', slippagePct: getSlippagePct() });
+  // Clear only the key — every other setting (including slippage) is preserved.
+  saveSettings({ ...getSettings(), keyType: 'none', key: '' });
   keyTypeEl.value = 'none';
   keyInputEl.value = '';
   refreshApiStatus();
 });
 
 refreshApiStatus();
+applyFontSetting();
+maybeRefreshIdrRate();
 initHeaderWallet(); // global wallet button in the header (all tabs)
 // Deep-link: index.html#futures (or any tab name) opens that tab directly.
 const initialTab = (typeof location !== 'undefined' ? location.hash || '' : '').slice(1);
