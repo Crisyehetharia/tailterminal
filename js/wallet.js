@@ -166,12 +166,21 @@ function setMenuOpen(menu, open) {
   if (menu) menu.classList.toggle('hidden', !open);
 }
 
+// Closers shared between the two header dropdowns so opening one closes
+// the other. Assigned inside each init function (the closures hold the
+// open state).
+let closeWalletMenuFn = () => {};
+let closeDepwdMenuFn = () => {};
+
 export function initHeaderWallet() {
   const btn = document.getElementById('wallet-btn');
   const menu = document.getElementById('wallet-menu');
   if (!btn || !menu) return;
   let menuOpen = false;
   let connecting = false;
+
+  function closeMenu() { setMenuOpen(menu, false); menuOpen = false; }
+  closeWalletMenuFn = closeMenu;
 
   function renderMenu() {
     const d = describeWallet();
@@ -256,6 +265,7 @@ export function initHeaderWallet() {
     if (connecting) return;
     // Open the menu first so the waiting / error message has somewhere to go.
     menuOpen = true;
+    closeDepwdMenuFn();
     renderMenu();
     setMenuOpen(menu, true);
     const msg = menu.querySelector('#tt-wallet-msg');
@@ -277,12 +287,13 @@ export function initHeaderWallet() {
     if (connecting) return;
     if (describeWallet().connected) {
       menuOpen = !menuOpen;
-      if (menuOpen) renderMenu();
+      if (menuOpen) { closeDepwdMenuFn(); renderMenu(); }
       setMenuOpen(menu, menuOpen);
       return;
     }
     if (!hasPhantom()) {
       menuOpen = true;
+      closeDepwdMenuFn();
       renderMenu();
       setMenuOpen(menu, true);
       return;
@@ -301,4 +312,101 @@ export function initHeaderWallet() {
   subscribeWallet(render);
   renderButton();
   if (walletState.address) refreshWalletBalance();
+  initHeaderDepWd();
+}
+
+// ---------- header Deposit / Withdraw (simulated paper USD) ----------
+// Same paper balance the Futures tab shows: both read/write the same
+// localStorage key (tt_futures_wallet_v1). The Futures panel reads the
+// stored balance when it renders, so a header change shows up there with
+// no change to futures.js. The pure helpers below mirror futures.js
+// (applyPaperDeposit / applyPaperWithdraw — same validation and messages);
+// they are duplicated here instead of imported because futures.js imports
+// wallet.js, so importing back would create a module cycle.
+
+const PAPER_WALLET_KEY = 'tt_futures_wallet_v1';
+const PAPER_START_BALANCE = 10000;
+
+function loadPaperWallet() {
+  try {
+    const w = JSON.parse(localStorage.getItem(PAPER_WALLET_KEY) || 'null');
+    if (w && typeof w.balance === 'number') return w;
+  } catch { /* fall through */ }
+  return { balance: PAPER_START_BALANCE };
+}
+
+function savePaperWallet(w) { localStorage.setItem(PAPER_WALLET_KEY, JSON.stringify(w)); }
+
+// Virtual USD only — no real money moves, no on-chain call, no Phantom
+// interaction. Returns { wallet } on success or { error } on bad input.
+function applyPaperDeposit(wallet, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return { error: 'Enter an amount greater than 0.' };
+  return { wallet: { ...wallet, balance: wallet.balance + amount } };
+}
+
+function applyPaperWithdraw(wallet, amount) {
+  if (!Number.isFinite(amount) || amount <= 0) return { error: 'Enter an amount greater than 0.' };
+  if (amount > wallet.balance) return { error: 'Insufficient paper balance — withdraw cannot exceed the available balance.' };
+  return { wallet: { ...wallet, balance: wallet.balance - amount } };
+}
+
+// Header "Deposit / Withdraw" button (visible on every tab) + dropdown.
+// Works with or without a connected wallet — the paper wallet needs no
+// wallet, exactly like the Futures panel. Never calls window.solana.
+export function initHeaderDepWd() {
+  const btn = document.getElementById('depwd-btn');
+  const menu = document.getElementById('depwd-menu');
+  if (!btn || !menu) return;
+  let menuOpen = false;
+
+  function closeMenu() { setMenuOpen(menu, false); menuOpen = false; }
+  closeDepwdMenuFn = closeMenu;
+
+  function renderMenu() {
+    const w = loadPaperWallet();
+    menu.innerHTML = `
+      <p><b>Deposit / Withdraw (Simulated)</b></p>
+      <div class="kv"><span class="k">Paper balance</span><span class="v">${fmt.usd(w.balance)}</span></div>
+      <div class="form-row" style="margin-top:10px">
+        <div><input id="tt-depwd-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (USD)" value="100"></div>
+        <div style="flex:0 0 auto"><button class="btn" id="tt-depwd-deposit" type="button">Deposit</button></div>
+        <div style="flex:0 0 auto"><button class="btn" id="tt-depwd-withdraw" type="button">Withdraw</button></div>
+      </div>
+      <p class="hint" id="tt-depwd-msg" role="status"></p>
+      <p class="hint">Simulated — virtual funds only, no real money moves. The same paper balance is shown in the Futures tab.</p>
+      <p class="hint">For real funds, use Receive in the wallet menu — it shows your address QR and a Solscan link. Only send Solana-network assets to that address.</p>`;
+    // Simulated deposit / withdraw: virtual USD in/out of the paper wallet.
+    // Never touches the real SOL balance and never calls Phantom.
+    function depWithdraw(kind) {
+      const amount = Number(menu.querySelector('#tt-depwd-amt').value);
+      const res = kind === 'deposit' ? applyPaperDeposit(loadPaperWallet(), amount) : applyPaperWithdraw(loadPaperWallet(), amount);
+      if (res.error) {
+        const m = menu.querySelector('#tt-depwd-msg');
+        if (m) m.textContent = res.error;
+        return;
+      }
+      savePaperWallet(res.wallet);
+      renderMenu();
+      const m2 = menu.querySelector('#tt-depwd-msg');
+      if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
+        + fmt.usd(amount) + ' (simulated). New balance: ' + fmt.usd(res.wallet.balance) + '.';
+    }
+    menu.querySelector('#tt-depwd-deposit').addEventListener('click', () => depWithdraw('deposit'));
+    menu.querySelector('#tt-depwd-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
+  }
+
+  btn.addEventListener('click', () => {
+    menuOpen = !menuOpen;
+    if (menuOpen) {
+      closeWalletMenuFn();
+      renderMenu();
+    }
+    setMenuOpen(menu, menuOpen);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!menuOpen) return;
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('.wallet-wrap')) return;
+    closeMenu();
+  });
 }
