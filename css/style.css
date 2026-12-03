@@ -173,3 +173,72 @@ main { max-width: 1440px; }
 .kv:last-child { border-bottom: none; }
 .kv .k { color: var(--muted); }
 .kv .v { font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---- Christmas & New Year theme (opt-in; default dark-orange theme unchanged) ---- */
+html.xmas {
+  --bg: #07130c;
+  --panel: #0c1f14;
+  --panel2: #122b1d;
+  --border: #264433;
+  --text: #f3efe2;
+  --muted: #a7bda9;
+  --accent: #34c759;
+  --accent2: #f2c14e;
+  --danger: #e5484d;
+  --warn: #f5a623;
+}
+html.xmas .btn-primary { color: #06130b; }
+html.xmas .logo-mark { color: var(--accent2); }
+#xmas-garland {
+  display: none; height: 6px;
+  background: repeating-linear-gradient(90deg, #c0392b 0 18px, #1e7a46 18px 36px, #f2c14e 36px 54px, #1e7a46 54px 72px);
+}
+html.xmas #xmas-garland { display: block; }
+.xmas-badge {
+  display: none; font-size: 12px; color: var(--accent2);
+  border: 1px solid var(--accent2); border-radius: 999px; padding: 2px 10px; margin-top: 4px;
+}
+html.xmas .xmas-badge { display: inline-block; }
+#snow-canvas {
+  display: none; position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 30;
+}
+html.xmas #snow-canvas { display: block; }
+#xmas-btn svg { vertical-align: -2px; margin-right: 4px; }
+html.xmas #xmas-btn { border-color: var(--accent2); color: var(--accent2); }
+
+/* Christmas decorations: fixed corners, only visible in the xmas theme. */
+#xmas-decor { display: none; }
+html.xmas #xmas-decor { display: block; }
+.xmas-tree-wrap {
+  position: fixed; left: 14px; bottom: 10px; z-index: 20; pointer-events: none;
+}
+.xmas-tree-wrap > svg:first-child {
+  width: 110px; height: auto; display: block;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.45));
+}
+.xmas-bells {
+  position: absolute; top: -8px; right: -16px; width: 52px; height: auto;
+  transform-origin: top center;
+  animation: xmas-swing 3s ease-in-out infinite;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.45));
+}
+.xmas-trumpet-wrap {
+  position: fixed; right: 14px; bottom: 12px; z-index: 20; pointer-events: none;
+}
+.xmas-trumpet-wrap svg {
+  width: 130px; height: auto; display: block;
+  transform-origin: 20% 80%;
+  animation: xmas-sway 4s ease-in-out infinite;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,.45));
+}
+.xmas-light { animation: xmas-twinkle 1.6s ease-in-out infinite; }
+@keyframes xmas-twinkle { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes xmas-swing { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes xmas-sway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+@media (max-width: 760px) {
+  .xmas-tree-wrap, .xmas-trumpet-wrap { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xmas-light, .xmas-bells, .xmas-trumpet-wrap svg { animation: none; }
+}
