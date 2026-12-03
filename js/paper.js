@@ -55,7 +55,7 @@ export function applyPaperTrade(state, { side, key, symbol, qty, price }) {
   const pos = state.positions.find(p => p.key === key);
   if (side === 'BUY') {
     if (cost > state.cash + 1e-9) {
-      return { ok: false, error: 'Insufficient cash: this trade costs ' + fmt.usd(cost) + ' but you have ' + fmt.usd(state.cash) + '.' };
+      return { ok: false, error: 'Insufficient cash: this trade costs ' + fmt.usd(cost) + ' but you have ' + fmt.bal(state.cash) + '.' };
     }
     state.cash -= cost;
     if (pos) {
@@ -229,11 +229,11 @@ export function renderPaper(panel) {
     const total = state.cash + posValue;
     const pnl = total - START_CASH;
     const pnlPct = (pnl / START_CASH) * 100;
-    $('pp-cash').textContent = fmt.usd(state.cash);
-    $('pp-posval').textContent = fmt.usd(posValue);
-    $('pp-total').textContent = fmt.usd(total);
+    $('pp-cash').textContent = fmt.bal(state.cash);
+    $('pp-posval').textContent = fmt.bal(posValue);
+    $('pp-total').textContent = fmt.bal(total);
     const pnlEl = $('pp-pnl');
-    pnlEl.textContent = (pnl >= 0 ? '+' : '') + fmt.usd(pnl) + ' (' + fmt.pct(pnlPct) + ')';
+    pnlEl.textContent = (pnl >= 0 ? '+' : '') + fmt.bal(pnl) + ' (' + fmt.pct(pnlPct) + ')';
     pnlEl.className = 'v ' + (pnl > 0 ? 'up' : pnl < 0 ? 'down' : '');
     $('pp-note').textContent = unknown > 0
       ? 'Note: live price is unavailable for ' + unknown + ' position' + (unknown > 1 ? 's' : '') + ' right now, so its value is excluded from the totals above.'
@@ -411,7 +411,7 @@ export function renderPaper(panel) {
 
     if (side === 'BUY') {
       if (fill.total > state.cash + 1e-9) {
-        setMsg('Insufficient cash: this trade costs ' + fmt.usd(fill.total) + ' but you have ' + fmt.usd(state.cash) + '.', true);
+        setMsg('Insufficient cash: this trade costs ' + fmt.usd(fill.total) + ' but you have ' + fmt.bal(state.cash) + '.', true);
         return;
       }
       state.cash -= fill.total;
