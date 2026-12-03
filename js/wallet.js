@@ -11,7 +11,7 @@
 // requests (403 "Access forbidden"), so a failed balance lookup is shown
 // honestly instead of a made-up balance.
 
-import { fmt } from './api.js';
+import { fmt, esc } from './api.js';
 
 const WALLET_RPC_URL = 'https://api.mainnet-beta.solana.com';
 
@@ -25,6 +25,67 @@ const subscribers = new Set();
 let wired = false;
 
 export function truncAddr(addr) { return addr.slice(0, 4) + '...' + addr.slice(-4); }
+
+// ---------- shared deposit address + withdraw destination ----------
+// One source of truth for both the header Deposit/Withdraw menu and the
+// Futures panel. The deposit address is always the CONNECTED wallet's real
+// address (never a fake/demo address), and the withdraw destination is a
+// Solana base58 address the user types, persisted across re-renders.
+export const WITHDRAW_DEST_KEY = 'tt_withdraw_dest_v1';
+
+export function isSolAddress(addr) {
+  return typeof addr === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
+}
+
+// '' when the destination is valid, otherwise the exact error shown in the UI.
+export function withdrawDestError(dest) {
+  return isSolAddress((dest || '').trim()) ? '' : 'Enter a valid Solana wallet address to withdraw to.';
+}
+
+export function loadWithdrawDest() {
+  try { return localStorage.getItem(WITHDRAW_DEST_KEY) || ''; } catch { return ''; }
+}
+export function saveWithdrawDest(v) {
+  try { localStorage.setItem(WITHDRAW_DEST_KEY, v || ''); } catch { /* ignore */ }
+}
+
+// Deposit address row (HTML only). Connected: truncated address (full
+// address in title) + Copy button. Not connected: a connect prompt and
+// NO address — never a fake one.
+export function depositAddressHtml() {
+  const d = describeWallet();
+  if (!d.connected) {
+    return `<div class="kv"><span class="k">Deposit address</span><span class="v muted small">Connect wallet to see your deposit address</span></div>`;
+  }
+  return `<div class="kv"><span class="k">Deposit address</span><span class="v small" style="word-break:break-all" title="${esc(d.address)}">${esc(d.truncated)}</span></div>
+    <div class="row"><button class="btn tt-depaddr-copy" type="button">Copy deposit address</button><span class="muted small tt-depaddr-copy-msg"></span></div>`;
+}
+
+export function wireDepositAddressCopy(scopeEl) {
+  const btn = scopeEl.querySelector('.tt-depaddr-copy');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const msg = scopeEl.querySelector('.tt-depaddr-copy-msg');
+    try {
+      await navigator.clipboard.writeText(walletState.address);
+      if (msg) msg.textContent = 'Address copied.';
+    } catch {
+      if (msg) msg.textContent = 'Copy failed — select the address above manually.';
+    }
+  });
+}
+
+// Destination wallet address input (HTML only). Value is restored from
+// localStorage so it survives panel re-renders.
+export function withdrawDestHtml(inputId) {
+  return `<div><label class="small" for="${inputId}">Destination wallet address</label><input id="${inputId}" type="text" placeholder="Destination Solana address" value="${esc(loadWithdrawDest())}" autocomplete="off" spellcheck="false"></div>`;
+}
+
+export function wireWithdrawDestInput(scopeEl, inputId) {
+  const input = scopeEl.querySelector('#' + inputId);
+  if (!input) return;
+  input.addEventListener('input', () => saveWithdrawDest(input.value));
+}
 
 export function hasPhantom() {
   return typeof window !== 'undefined' && window.solana && window.solana.isPhantom;
@@ -358,6 +419,11 @@ export function initHeaderDepWd() {
   const menu = document.getElementById('depwd-menu');
   if (!btn || !menu) return;
   let menuOpen = false;
+  // Deposit/withdraw success re-renders the menu (innerHTML), which detaches
+  // the clicked button mid-bubble; the document outside-click closer would
+  // then see a detached target and close the menu, hiding the confirmation.
+  // Set by depWithdraw on success; consumed by the same bubbling click.
+  let suppressOutsideClose = false;
 
   function closeMenu() { setMenuOpen(menu, false); menuOpen = false; }
   closeDepwdMenuFn = closeMenu;
@@ -367,18 +433,32 @@ export function initHeaderDepWd() {
     menu.innerHTML = `
       <p><b>Deposit / Withdraw (Simulated)</b></p>
       <div class="kv"><span class="k">Paper balance</span><span class="v">${fmt.usd(w.balance)}</span></div>
+      <div id="tt-depwd-addr">${depositAddressHtml()}</div>
       <div class="form-row" style="margin-top:10px">
         <div><input id="tt-depwd-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="Amount (USD)" value="100"></div>
         <div style="flex:0 0 auto"><button class="btn" id="tt-depwd-deposit" type="button">Deposit</button></div>
         <div style="flex:0 0 auto"><button class="btn" id="tt-depwd-withdraw" type="button">Withdraw</button></div>
       </div>
+      ${withdrawDestHtml('tt-depwd-dest')}
       <p class="hint" id="tt-depwd-msg" role="status"></p>
       <p class="hint">Simulated — virtual funds only, no real money moves. The same paper balance is shown in the Futures tab.</p>
       <p class="hint">For real funds, use Receive in the wallet menu — it shows your address QR and a Solscan link. Only send Solana-network assets to that address.</p>`;
+    wireDepositAddressCopy(menu);
+    wireWithdrawDestInput(menu, 'tt-depwd-dest');
     // Simulated deposit / withdraw: virtual USD in/out of the paper wallet.
     // Never touches the real SOL balance and never calls Phantom.
     function depWithdraw(kind) {
       const amount = Number(menu.querySelector('#tt-depwd-amt').value);
+      let dest = '';
+      if (kind === 'withdraw') {
+        dest = (menu.querySelector('#tt-depwd-dest').value || '').trim();
+        const err = withdrawDestError(dest);
+        if (err) {
+          const m = menu.querySelector('#tt-depwd-msg');
+          if (m) m.textContent = err;
+          return;
+        }
+      }
       const res = kind === 'deposit' ? applyPaperDeposit(loadPaperWallet(), amount) : applyPaperWithdraw(loadPaperWallet(), amount);
       if (res.error) {
         const m = menu.querySelector('#tt-depwd-msg');
@@ -386,10 +466,12 @@ export function initHeaderDepWd() {
         return;
       }
       savePaperWallet(res.wallet);
+      suppressOutsideClose = true;
       renderMenu();
       const m2 = menu.querySelector('#tt-depwd-msg');
       if (m2) m2.textContent = (kind === 'deposit' ? 'Deposited ' : 'Withdrew ')
-        + fmt.usd(amount) + ' (simulated). New balance: ' + fmt.usd(res.wallet.balance) + '.';
+        + fmt.usd(amount) + ' (simulated)' + (kind === 'withdraw' ? ' to ' + truncAddr(dest) : '')
+        + '. New balance: ' + fmt.usd(res.wallet.balance) + '.';
     }
     menu.querySelector('#tt-depwd-deposit').addEventListener('click', () => depWithdraw('deposit'));
     menu.querySelector('#tt-depwd-withdraw').addEventListener('click', () => depWithdraw('withdraw'));
@@ -406,7 +488,17 @@ export function initHeaderDepWd() {
 
   document.addEventListener('click', (e) => {
     if (!menuOpen) return;
+    if (suppressOutsideClose) { suppressOutsideClose = false; return; }
     if (e.target && typeof e.target.closest === 'function' && e.target.closest('.wallet-wrap')) return;
     closeMenu();
+  });
+
+  // Keep the deposit address row live: if the wallet connects or
+  // disconnects while this menu is open, refresh just that row (the
+  // amount / destination inputs are left untouched).
+  subscribeWallet(() => {
+    if (!menuOpen) return;
+    const box = menu.querySelector('#tt-depwd-addr');
+    if (box) { box.innerHTML = depositAddressHtml(); wireDepositAddressCopy(menu); }
   });
 }
