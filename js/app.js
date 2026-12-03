@@ -13,6 +13,8 @@ import { renderWhale } from './whale.js';
 import { renderLending } from './lending.js';
 import { renderStaking } from './staking.js';
 import { renderSolana } from './solana.js';
+import { renderLiquidity } from './liquidity.js';
+import { renderRisk } from './risk.js';
 
 // Shared state: the token currently selected anywhere in the app.
 // { kind: 'coin' (CoinGecko id) | 'token' (Solana mint address), id, address, symbol, name }
@@ -36,6 +38,8 @@ const RENDERERS = {
   lending: renderLending,
   staking: renderStaking,
   solana: renderSolana,
+  liquidity: renderLiquidity,
+  risk: renderRisk,
 };
 const done = {};
 
