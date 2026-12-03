@@ -92,11 +92,19 @@ document.addEventListener('visibilitychange', () => {
   else if (isXmas()) startSnow();
 });
 
-// Init: wire the header toggle, restore the saved choice (the inline
-// <script> in <head> already applied the class pre-paint to avoid a flash).
+// Init: wire the header toggle via event delegation on `document`, restore
+// the saved choice (the inline <script> in <head> already applied the class
+// pre-paint to avoid a flash).
+// Delegation (not a listener on the button node itself): the toggle keeps
+// working even if this module evaluates before the button exists, or if the
+// header button node is ever replaced/re-rendered later.
 (function init() {
-  const btn = document.getElementById('xmas-btn');
-  if (btn) btn.addEventListener('click', () => setXmas(!isXmas()));
+  document.addEventListener('click', (e) => {
+    const t = e.target && typeof e.target.closest === 'function'
+      ? e.target.closest('#xmas-btn')
+      : null;
+    if (t) setXmas(!isXmas());
+  });
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* ignore */ }
   if (saved === 'xmas') setXmas(true);
