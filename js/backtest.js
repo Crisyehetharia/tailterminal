@@ -220,6 +220,7 @@ export function renderBacktest(panel) {
       <h1>Backtester</h1>
       <p class="lead">Test a simple moving-average crossover strategy on real historical
       prices from CoinGecko. One full position per signal, no leverage.</p>
+      <div class="notice">Simulated — no real trades. This replays historical prices only. No real funds move, no on-chain execution, nothing is signed. Results are a simulation, not a guarantee of future performance.</div>
 
       <div class="card">
         <div class="form-row">
