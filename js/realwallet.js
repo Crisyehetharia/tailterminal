@@ -15,8 +15,12 @@
 // known to refuse browser requests with HTTP 403 "Access forbidden" on
 // the Origin header (same root cause as the SOL balance lookup in
 // wallet.js / solana.js). A second public RPC that accepts browser
-// requests (solana-rpc.publicnode.com) is tried as a fallback; if both
-// refuse, the panel says so instead of showing a made-up balance.
+// requests (solana-rpc.publicnode.com) is tried as a fallback — but its
+// free tier BLOCKS getTokenAccountsByOwner (JSON-RPC -32602 "Request
+// blocked", verified 6 Dec 2026), while getBalance works. So the three
+// lookups are independent: a blocked token list must never hide the SOL
+// balance. If the token list cannot load, the panel shows the SOL balance
+// plus an honest note instead of failing entirely.
 //
 // USD prices come from CoinGecko, the same source the rest of the app
 // uses: /simple/price for SOL and /simple/token_price/solana (one mint
@@ -97,20 +101,29 @@ export function parseTokenAccount(entry) {
 }
 
 // Read-only load: native SOL balance + SPL token accounts from both the
-// classic Token program and Token-2022. Returns { solLamports, tokens }.
+// classic Token program and Token-2022. The three RPC calls are
+// independent (Promise.allSettled): the free public RPC blocks
+// getTokenAccountsByOwner, so a blocked token list must not hide the SOL
+// balance. Returns { solLamports, tokens, tokensBlocked } — tokensBlocked
+// is true when both token-account lookups failed. solLamports is null
+// only when the balance lookup itself failed.
 export async function loadHoldings(address) {
-  const [bal, spl, t22] = await Promise.all([
+  const [bal, spl, t22] = await Promise.allSettled([
     rpcCall('getBalance', [address]),
     rpcCall('getTokenAccountsByOwner', [address, { programId: TOKEN_PROGRAM_ID }, { encoding: 'jsonParsed' }]),
     rpcCall('getTokenAccountsByOwner', [address, { programId: TOKEN_2022_PROGRAM_ID }, { encoding: 'jsonParsed' }]),
   ]);
-  const solLamports = bal && typeof bal.value === 'number' ? bal.value : null;
+  const balRes = bal.status === 'fulfilled' ? bal.value : null;
+  const solLamports = balRes && typeof balRes.value === 'number' ? balRes.value : null;
+  const splRes = spl.status === 'fulfilled' ? spl.value : null;
+  const t22Res = t22.status === 'fulfilled' ? t22.value : null;
+  const tokensBlocked = spl.status !== 'fulfilled' && t22.status !== 'fulfilled';
   const tokens = []
-    .concat((spl && Array.isArray(spl.value)) ? spl.value : [])
-    .concat((t22 && Array.isArray(t22.value)) ? t22.value : [])
+    .concat((splRes && Array.isArray(splRes.value)) ? splRes.value : [])
+    .concat((t22Res && Array.isArray(t22Res.value)) ? t22Res.value : [])
     .map(parseTokenAccount)
     .filter(Boolean);
-  return { solLamports, tokens };
+  return { solLamports, tokens, tokensBlocked };
 }
 
 async function priceSol() {
@@ -147,6 +160,7 @@ export function renderRealWallet(container) {
   let totalCount = 0;
   let updatedAt = null;
   let loadingPrices = false;
+  let tokenListBlocked = false; // free RPC blocks token-account lookups — SOL balance still shown
 
   function renderTable() {
     if (!rows.length) {
@@ -181,6 +195,7 @@ export function renderRealWallet(container) {
       </table>
       <p class="hint">${updatedAt ? 'Updated ' + esc(fmt.date(updatedAt)) + ' · ' : ''}${priced} of ${totalCount} token${totalCount === 1 ? '' : 's'} priced${loadingPrices ? ' — more prices loading…' : ''}${totalCount > MAX_PRICED_TOKENS ? ' (prices loaded for the first ' + MAX_PRICED_TOKENS + ' tokens only)' : ''}${priced < totalCount && !loadingPrices ? ' · unpriced tokens are excluded from the total' : ''} · Prices: ${'Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a>'}</p>
       <p class="hint"><a href="https://solscan.io/account/${esc(walletState.address || '')}" target="_blank" rel="noopener">View this wallet on Solscan</a></p>
+      ${tokenListBlocked ? '<p class="hint">SPL token list unavailable: the free public RPC blocks token-account lookups, so only the SOL balance is shown here. See the full holdings on Solscan (link above).</p>' : ''}
       <div style="display:flex; gap:10px; margin-top:12px; flex-wrap:wrap">
         <button class="btn" id="rw-refresh" type="button">Refresh holdings</button>
       </div>`;
@@ -229,13 +244,17 @@ export function renderRealWallet(container) {
       totalCount = 0;
       updatedAt = null;
       loadingPrices = false;
+      tokenListBlocked = false;
       renderPrompt();
       return;
     }
     body.innerHTML = '<p class="muted">Loading on-chain holdings for ' + esc(truncAddr(address)) + '…</p>';
     try {
-      const { solLamports, tokens } = await loadHoldings(address);
+      const { solLamports, tokens, tokensBlocked } = await loadHoldings(address);
       if (seq !== loadSeq || walletState.address !== address) return; // stale load
+      if (solLamports === null && tokens.length === 0) {
+        throw new Error('Solana RPC request failed');
+      }
       rows = [];
       // Hide Balances masks balance figures as ••• (same rule as the
       // header wallet); a zero SOL balance has nothing to hide.
@@ -264,6 +283,7 @@ export function renderRealWallet(container) {
       totalCount = rows.length;
       totalUsd = 0;
       updatedAt = Date.now();
+      tokenListBlocked = tokensBlocked;
       renderTable();
       priceRows(seq, address);
     } catch (e) {
