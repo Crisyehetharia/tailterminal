@@ -8,12 +8,17 @@
 // paper-account identity — no real funds move, nothing executes on-chain.
 // Same Phantom pattern as solana.js, kept local so this module is
 // self-contained. The public Solana RPC is known to refuse browser
-// requests (403 "Access forbidden"), so a failed balance lookup is shown
-// honestly instead of a made-up balance.
+// requests (403 "Access forbidden"), so the balance lookup tries the
+// main endpoint first and the PublicNode fallback next (same list as
+// realwallet.js) — a failed lookup is shown honestly instead of a
+// made-up balance.
 
 import { fmt, esc, balancesHidden } from './api.js';
 
-const WALLET_RPC_URL = 'https://api.mainnet-beta.solana.com';
+const WALLET_RPC_URLS = [
+  'https://api.mainnet-beta.solana.com',
+  'https://solana-rpc.publicnode.com', // fallback: accepts browser requests
+];
 
 export const walletState = {
   address: null, // base58 string, or null when not connected
@@ -120,16 +125,24 @@ function notify() {
 }
 
 async function fetchBalance() {
-  const res = await fetch(WALLET_RPC_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [walletState.address] }),
-  });
-  if (!res.ok) throw new Error('Solana RPC error ' + res.status);
-  const j = await res.json();
-  if (j.error) throw new Error('Solana RPC: ' + (j.error.message || 'unknown error'));
-  if (!j.result || typeof j.result.value !== 'number') throw new Error('Solana RPC: unexpected response');
-  return j.result.value; // lamports
+  let lastErr = null;
+  for (const url of WALLET_RPC_URLS) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [walletState.address] }),
+      });
+      if (!res.ok) throw new Error('Solana RPC error ' + res.status);
+      const j = await res.json();
+      if (j.error) throw new Error('Solana RPC: ' + (j.error.message || 'unknown error'));
+      if (!j.result || typeof j.result.value !== 'number') throw new Error('Solana RPC: unexpected response');
+      return j.result.value; // lamports
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('Solana RPC request failed');
 }
 
 export async function refreshWalletBalance() {
@@ -140,7 +153,7 @@ export async function refreshWalletBalance() {
   } catch (e) {
     walletState.balanceLamports = null;
     walletState.balanceError = /403|Access forbidden/i.test(e.message || '')
-      ? 'the public Solana RPC refuses browser requests'
+      ? 'the public Solana RPC refuses browser requests (main endpoint and fallback both tried)'
       : (e.message || 'unknown error');
   }
   notify();
