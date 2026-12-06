@@ -13,7 +13,7 @@ import {
   notifyPaperChanged, START_CASH, calcSpotFill,
 } from './paper.js';
 import { renderToken } from './token.js';
-import { renderCalendar } from './calendar.js';
+import { renderCalendar, renderPnlCalendar } from './calendar.js';
 
 const ORDERS_KEY = 'tt_orders_v1';
 
@@ -77,6 +77,8 @@ export function renderTerminal(panel) {
         <p class="attrib">Powered by <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">CoinGecko API</a>.</p>
         <h3>Calendar</h3>
         <div id="tt-calendar"></div>
+        <h3>Profit / Loss Calendar</h3>
+        <div id="tt-pnl-calendar"></div>
       </aside>
 
       <section class="center-col" id="tt-center"></section>
@@ -138,6 +140,7 @@ export function renderTerminal(panel) {
   const centerEl = $('tt-center');
   renderToken(centerEl); // center column reuses the Token module (chart + detail + risk)
   renderCalendar($('tt-calendar')); // month calendar (hackathon dates marked)
+  renderPnlCalendar($('tt-pnl-calendar')); // daily realized P&L, split Profit / Loss views
 
   // ---------- markets rail ----------
   let markets = [];

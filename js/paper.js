@@ -53,6 +53,10 @@ export function applyPaperTrade(state, { side, key, symbol, qty, price }) {
   }
   const cost = qty * price;
   const pos = state.positions.find(p => p.key === key);
+  // Realized P&L, recorded on the journal entry so the P&L calendar can
+  // group it by close date. Only a SELL realises anything: qty sold times
+  // (sell price − average cost held before this sell).
+  let realizedPnl;
   if (side === 'BUY') {
     if (cost > state.cash + 1e-9) {
       return { ok: false, error: 'Insufficient cash: this trade costs ' + fmt.usd(cost) + ' but you have ' + fmt.bal(state.cash) + '.' };
@@ -69,13 +73,15 @@ export function applyPaperTrade(state, { side, key, symbol, qty, price }) {
     if (qty > held + 1e-9) {
       return { ok: false, error: 'You only hold ' + fmt.num(held, 6) + ' ' + symbol + ' — cannot sell ' + fmt.num(qty, 6) + '.' };
     }
+    realizedPnl = qty * (price - pos.avgPrice);
     state.cash += cost;
     pos.qty -= qty;
     if (pos.qty <= 1e-9) state.positions.splice(state.positions.indexOf(pos), 1);
   } else {
     return { ok: false, error: 'Unknown side: ' + side };
   }
-  state.trades.unshift({ ts: Date.now(), side, symbol, qty, price });
+  state.trades.unshift({ ts: Date.now(), side, symbol, qty, price,
+    ...(realizedPnl !== undefined ? { realizedPnl } : {}) });
   return { ok: true };
 }
 export function notifyPaperChanged() {
@@ -408,6 +414,10 @@ export function renderPaper(panel) {
     const { execPrice, qty } = fill;
     const key = posKey(selected);
     const pos = state.positions.find(p => p.key === key);
+    // Realized P&L on a SELL, at the average cost held before this sell.
+    // Recorded on the journal entry so the P&L calendar can group it by
+    // close date. (BUY trades realise nothing.)
+    let realizedPnl;
 
     if (side === 'BUY') {
       if (fill.total > state.cash + 1e-9) {
@@ -427,12 +437,14 @@ export function renderPaper(panel) {
         setMsg('You only hold ' + fmt.num(held, 6) + ' ' + selected.symbol + ' — cannot sell ' + fmt.num(qty, 6) + '.', true);
         return;
       }
+      realizedPnl = qty * (execPrice - pos.avgPrice);
       state.cash += fill.total;
       pos.qty -= qty;
       if (pos.qty <= 1e-9) state.positions.splice(state.positions.indexOf(pos), 1);
     }
 
-    state.trades.unshift({ ts: Date.now(), side, symbol: selected.symbol, qty, price: execPrice, slippageUsd: fill.slippageUsd });
+    state.trades.unshift({ ts: Date.now(), side, symbol: selected.symbol, qty, price: execPrice, slippageUsd: fill.slippageUsd,
+      ...(realizedPnl !== undefined ? { realizedPnl } : {}) });
     save();
     notifyPaperChanged();
     priceCache.set(key, { price: livePrice });
