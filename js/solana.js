@@ -11,6 +11,7 @@
 // transaction and offers it for copy / manual submission, and the same quote
 // can be simulated in Paper Trading with no real funds.
 import { cg, fmt, el, esc, ATTRIB_HTML } from './api.js';
+import { renderRealWallet } from './realwallet.js';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -92,12 +93,14 @@ export function renderSolana(root) {
   root.appendChild(el(`
     <div>
       <h1>Solana</h1>
-      <p class="lead">Connect Phantom, get a live Jupiter quote, and swap — or simulate the same trade in Paper Trading with no real funds.</p>
+      <p class="lead">Connect Phantom, see your real on-chain holdings, get a live Jupiter quote, and swap — or simulate the same trade in Paper Trading with no real funds.</p>
 
       <div class="card">
         <h2 style="margin-top:0">Wallet</h2>
         <div id="sol-wallet"></div>
       </div>
+
+      <div class="card" id="sol-realwallet"></div>
 
       <div class="card">
         <h2 style="margin-top:0">Jupiter quote</h2>
@@ -617,6 +620,7 @@ export function renderSolana(root) {
   refreshDecimalsNote();
   refreshSelectedNote();
   renderWallet();
+  renderRealWallet($('sol-realwallet'));
   updateSwapState();
   if (S.address) refreshBalance();
   refreshLivePrices();
