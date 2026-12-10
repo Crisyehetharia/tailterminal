@@ -300,11 +300,28 @@ export function renderWhale(root) {
       const at = res?.data?.attributes;
       if (!at) throw new Error('Unexpected response from CoinGecko API.');
       const stats = (at.token_stats || []).filter(t => t.network === 'solana');
+      // Profit vs loss split, from the tokens shown below (API totals above cover all tokens).
+      const splitPnl = (key) => {
+        let profit = 0, loss = 0, nProfit = 0, nLoss = 0;
+        for (const t of stats) {
+          const v = parseNum(t[key]);
+          if (v === null || v === undefined || Number.isNaN(v)) continue;
+          if (v > 0) { profit += v; nProfit++; } else if (v < 0) { loss += Math.abs(v); nLoss++; }
+        }
+        return { profit, loss, nProfit, nLoss };
+      };
+      const splitR = splitPnl('realized_pnl_usd');
+      const splitU = splitPnl('unrealized_pnl_usd');
       let html = '<div class="panel"><h4>Wallet ' + esc(shortAddr(wallet)) + '</h4>' +
         '<p>Realized PnL: <strong class="' + ((parseNum(at.total_realized_pnl_usd) ?? 0) >= 0 ? 'up' : 'down') + '">' + fmt.usd(parseNum(at.total_realized_pnl_usd)) + '</strong>' +
         ' · Unrealized PnL: <strong class="' + ((parseNum(at.total_unrealized_pnl_usd) ?? 0) >= 0 ? 'up' : 'down') + '">' + fmt.usd(parseNum(at.total_unrealized_pnl_usd)) + '</strong>' +
         ' · Tokens traded (Solana): ' + (at.total_tokens ?? '—') + '</p>';
       if (stats.length) {
+        html += '<p>Profit (realized): <strong class="up">' + fmt.usd(splitR.profit) + '</strong> from ' + splitR.nProfit + ' token' + (splitR.nProfit === 1 ? '' : 's') +
+          ' · Loss (realized): <strong class="down">' + fmt.usd(splitR.loss) + '</strong> from ' + splitR.nLoss + ' token' + (splitR.nLoss === 1 ? '' : 's') + '<br>' +
+          'Profit (unrealized): <strong class="up">' + fmt.usd(splitU.profit) + '</strong> from ' + splitU.nProfit + ' token' + (splitU.nProfit === 1 ? '' : 's') +
+          ' · Loss (unrealized): <strong class="down">' + fmt.usd(splitU.loss) + '</strong> from ' + splitU.nLoss + ' token' + (splitU.nLoss === 1 ? '' : 's') +
+          ' <span class="muted">(from the ' + stats.length + ' tokens shown below)</span></p>';
         html += '<table class="tbl"><thead><tr><th>Token</th><th>Realized PnL</th><th>Unrealized PnL</th><th>Buys / Sells</th><th>Total buy / sell</th></tr></thead><tbody>';
         for (const t of stats) {
           html += '<tr><td>' + esc(t.symbol || t.name || shortAddr(t.address)) + ' <span class="muted">' + esc(shortAddr(t.address)) + '</span></td>' +
@@ -312,6 +329,9 @@ export function renderWhale(root) {
             '<td>' + (t.total_buy_count ?? '—') + ' / ' + (t.total_sell_count ?? '—') + '</td>' +
             '<td>' + fmt.usd(parseNum(t.total_buy_usd)) + ' / ' + fmt.usd(parseNum(t.total_sell_usd)) + '</td></tr>';
         }
+        const totR = stats.reduce((s, t) => s + (parseNum(t.realized_pnl_usd) || 0), 0);
+        const totU = stats.reduce((s, t) => s + (parseNum(t.unrealized_pnl_usd) || 0), 0);
+        html += '<tr><td><strong>Total (' + stats.length + ' tokens shown)</strong></td>' + pnlCell(totR) + pnlCell(totU) + '<td>—</td><td>—</td></tr>';
         html += '</tbody></table>';
       } else {
         html += '<p class="muted">No Solana token PnL returned for this wallet.</p>';
