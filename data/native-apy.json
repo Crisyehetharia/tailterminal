@@ -1,9 +1,9 @@
 {
-  "apyPct": 2.5746,
-  "inflationPct": 3.5177,
-  "avgCommissionPct": 26.8116,
-  "validators": 636,
-  "epoch": 1111,
-  "fetchedAt": "2026-12-11T12:50:49.231648Z",
+  "apyPct": 2.5771,
+  "inflationPct": 3.5162,
+  "avgCommissionPct": 26.7082,
+  "validators": 637,
+  "epoch": 1112,
+  "fetchedAt": "2026-12-12T12:58:46.531923Z",
   "source": "Solana RPC (api.mainnet-beta.solana.com) via GitHub Actions daily update"
 }
